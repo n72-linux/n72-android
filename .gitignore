@@ -1,0 +1,11 @@
+.DS_Store
+out/*.itb
+out/*.apk
+out/*.tar.gz
+sense35/build/
+sense35/debug.keystore
+sense35/gles-preview/sense35_gles_preview_host
+selftest/n72_android_selftest
+runtime/n72-input-bridge
+runtime/n72-input-bridge-host-test
+hal/*/*.o

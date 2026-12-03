@@ -1,0 +1,12 @@
+# ueventd.n72.rc — device node permissions for iPod touch 2G (N72)
+/dev/binder               0666   root       root
+/dev/ashmem               0666   root       root
+/dev/alarm                0666   system     radio
+/dev/log/*                0666   root       log
+/dev/graphics/fb0         0660   root       graphics
+/dev/fb0                  0660   root       graphics
+/dev/dri/*                0666   root       graphics
+/dev/input/*              0660   root       input
+/dev/uinput               0660   root       input
+/dev/snd/*                0660   system     audio
+/dev/urandom              0666   root       root

@@ -1,0 +1,75 @@
+# Android 2.3.7 init.n72.rc — iPod touch 2G (N72) inside Alpine container
+# Strips RIL/GSM/telephony/GPS/heavy vendor services to fit cleanly in 128 MB RAM.
+
+on early-init
+    start ueventd
+
+on init
+    sysclktz 0
+    loglevel 3
+    export PATH /sbin:/system/sbin:/system/bin:/system/xbin
+    export LD_LIBRARY_PATH /system/lib
+    export ANDROID_BOOTLOGO 1
+    export ANDROID_ROOT /system
+    export ANDROID_ASSETS /system/app
+    export ANDROID_DATA /data
+    export EXTERNAL_STORAGE /mnt/sdcard
+    export ASEC_MOUNTPOINT /mnt/asec
+    export BOOTCLASSPATH /system/framework/core.jar:/system/framework/bouncycastle.jar:/system/framework/ext.jar:/system/framework/framework.jar:/system/framework/android.policy.jar:/system/framework/services.jar:/system/framework/core-junit.jar
+
+    symlink /system/etc /etc
+    symlink /mnt/sdcard /sdcard
+
+    mkdir /data/dalvik-cache 0771 system system
+    mkdir /data/property 0700 root root
+    mkdir /data/misc 01771 system misc
+    mkdir /data/local 0771 shell shell
+    mkdir /data/local/tmp 0771 shell shell
+    mkdir /data/system 0775 system system
+    mkdir /data/app 0771 system system
+    mkdir /data/data 0771 system system
+    mkdir /cache/dalvik-cache 0771 system system
+
+on boot
+    ifup lo
+    hostname localhost
+    domainname localdomain
+
+    setprop ro.hardware n72
+    setprop ro.product.model "iPod touch 2G"
+    setprop ro.product.board n72
+    setprop ro.sf.lcd_density 160
+    setprop dalvik.vm.heapsize 24m
+    setprop dalvik.vm.heapgrowthlimit 16m
+    setprop persist.sys.usb.config none
+    setprop ro.radio.noril yes
+    setprop ro.carrier wifi-only
+    setprop hw.nobattery false
+
+    class_start default
+
+service ueventd /sbin/ueventd
+    critical
+
+service servicemanager /system/bin/servicemanager
+    user system
+    critical
+    onrestart restart zygote
+    onrestart restart media
+
+service zygote /system/bin/app_process -Xzygote /system/bin --zygote --start-system-server
+    socket zygote stream 666
+    onrestart write /sys/android_power/request_state wake
+    onrestart write /sys/power/state on
+    onrestart restart media
+
+service media /system/bin/mediaserver
+    user media
+    group audio camera inet net_bt net_bt_admin net_bw_acct drmrpc
+    ioprio rt 4
+
+service bootanim /system/bin/bootanimation
+    user graphics
+    group graphics
+    disabled
+    oneshot

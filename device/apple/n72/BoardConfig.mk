@@ -1,0 +1,32 @@
+# BoardConfig.mk for Apple iPod touch 2G (N72, S5L8720 ARM1176JZF-S + VFPv2)
+
+TARGET_ARCH := arm
+TARGET_ARCH_VARIANT := armv6-vfp
+TARGET_ARCH_VARIANT_CPU := arm1176jzf-s
+TARGET_ARCH_VARIANT_FPU := vfp
+TARGET_CPU_ABI := armeabi-v6l
+TARGET_CPU_ABI2 := armeabi
+
+TARGET_NO_BOOTLOADER := true
+TARGET_NO_KERNEL := true
+TARGET_NO_RADIOIMAGE := true
+
+BOARD_HAS_NO_SELECT_BUTTON := true
+USE_CAMERA_STUB := true
+
+# Display & Graphics (320x480 HVGA fbdev first; PowerVR MBX n72-gles HAL in Phase 3)
+TARGET_USES_ASHMEM := true
+
+# Audio: N72-CS42L58 over ALSA
+BOARD_USES_ALSA_AUDIO := true
+BUILD_WITH_ALSA_UTILS := true
+
+# Storage / filesystem
+TARGET_USERIMAGES_USE_EXT4 := true
+BOARD_SYSTEMIMAGE_PARTITION_SIZE := 209715200
+BOARD_USERDATAIMAGE_PARTITION_SIZE := 536870912
+BOARD_CACHEIMAGE_PARTITION_SIZE := 33554432
+BOARD_FLASH_BLOCK_SIZE := 4096
+
+# Keep recovery/emulator tools out of minimal rootfs build
+TARGET_RECOVERY_UI_LIB := librecovery_ui_default

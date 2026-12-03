@@ -1,0 +1,130 @@
+name: Build CM7.2 + Minimal Sense 3.5 (n72)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_variant:
+        description: "Android lunch variant (eng or userdebug)"
+        required: false
+        default: "eng"
+        type: choice
+        options:
+          - eng
+          - userdebug
+
+jobs:
+  build-cm7-n72:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+
+    steps:
+      - name: Checkout n72-android
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Build CM7 Ubuntu 14.04 Docker builder
+        run: |
+          docker build -t n72-cm7-builder cm7
+          docker run --rm n72-cm7-builder bash -c '
+            set -e
+            java -version
+            javac -version
+            gcc --version | head -n 1
+            make --version | head -n 1
+            bison --version | head -n 1
+          '
+
+      - name: Install repo tool & sync CyanogenMod 7 (gingerbread)
+        run: |
+          mkdir -p "$HOME/.bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/.bin/repo"
+          chmod +x "$HOME/.bin/repo"
+          export PATH="$HOME/.bin:$PATH"
+
+          git config --global user.name "n72-linux CI"
+          git config --global user.email "ci@n72-linux.local"
+          git config --global color.ui false
+
+          CM7_DIR="$RUNNER_TEMP/cm7"
+          mkdir -p "$CM7_DIR"
+          cd "$CM7_DIR"
+
+          repo init -u https://github.com/CyanogenMod/android.git -b gingerbread --depth=1 --no-repo-verify
+          mkdir -p .repo/local_manifests
+          cp "$GITHUB_WORKSPACE/cm7/local_manifests/n72_prune.xml" .repo/local_manifests/n72_prune.xml
+
+          repo sync -c --no-clone-bundle --no-tags -j4 --fail-fast || \
+            repo sync -c --no-clone-bundle --no-tags -j2 --fail-fast
+
+      - name: Stage device/apple/n72 and Sense 3.5 APKs
+        run: |
+          CM7_DIR="$RUNNER_TEMP/cm7"
+          mkdir -p "$CM7_DIR/device/apple"
+          rm -rf "$CM7_DIR/device/apple/n72"
+          cp -a "$GITHUB_WORKSPACE/device/apple/n72" "$CM7_DIR/device/apple/n72"
+
+          for app in SenseRosie SenseLockScreen SenseMusic; do
+            cp "$GITHUB_WORKSPACE/sense35/$app/AndroidManifest.xml" "$CM7_DIR/device/apple/n72/apps/$app/"
+            rm -rf "$CM7_DIR/device/apple/n72/apps/$app/src" "$CM7_DIR/device/apple/n72/apps/$app/res"
+            cp -a "$GITHUB_WORKSPACE/sense35/$app/src" "$CM7_DIR/device/apple/n72/apps/$app/src"
+            cp -a "$GITHUB_WORKSPACE/sense35/$app/res" "$CM7_DIR/device/apple/n72/apps/$app/res"
+          done
+
+      - name: Build CM7.2 systemimage & ramdisk for n72
+        run: |
+          CM7_DIR="$RUNNER_TEMP/cm7"
+          VARIANT="${{ inputs.build_variant || 'eng' }}"
+          docker run --rm \
+            -v "$CM7_DIR:/cm7" \
+            -w /cm7 \
+            n72-cm7-builder \
+            bash -c "
+              set -eo pipefail
+              export USER=root
+              export LOGNAME=root
+              export HOSTNAME=n72-builder
+              source build/envsetup.sh
+              lunch n72-${VARIANT}
+              make -j\$(nproc) systemimage ramdisk
+            "
+
+      - name: Package n72-cm7-sense35-rootfs.tar.gz
+        run: |
+          PROD="$RUNNER_TEMP/cm7/out/target/product/n72"
+          PKG="$RUNNER_TEMP/n72-rootfs-pkg"
+          rm -rf "$PKG"
+          mkdir -p "$PKG"
+
+          cp -a "$PROD/root/." "$PKG/"
+          mkdir -p "$PKG/system" "$PKG/data" "$PKG/cache" "$PKG/dev" "$PKG/proc" "$PKG/sys" "$PKG/mnt/sdcard"
+          cp -a "$PROD/system/." "$PKG/system/"
+
+          # Strip telephony/radio binaries/APKs if pulled in by core.mk
+          rm -f "$PKG/system/app/Phone.apk" \
+                "$PKG/system/app/Mms.apk" \
+                "$PKG/system/app/TelephonyProvider.apk" \
+                "$PKG/system/app/Stk.apk" \
+                "$PKG/system/app/VoiceDialer.apk" \
+                "$PKG/system/bin/rild" \
+                "$PKG/system/lib"/libril*.so \
+                "$PKG/system/lib/libreference-ril.so"
+
+          cp "$GITHUB_WORKSPACE/runtime/etc/init.n72.rc" "$PKG/init.rc"
+          cp "$GITHUB_WORKSPACE/runtime/etc/default.prop" "$PKG/default.prop"
+
+          tar -czf "$RUNNER_TEMP/n72-cm7-sense35-rootfs.tar.gz" -C "$PKG" .
+          ls -lh "$RUNNER_TEMP/n72-cm7-sense35-rootfs.tar.gz" "$PROD/system.img" "$PROD/ramdisk.img"
+
+      - name: Upload CM7.2 + Sense 3.5 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: n72-cm7-sense35-${{ inputs.build_variant || 'eng' }}
+          path: |
+            ${{ runner.temp }}/n72-cm7-sense35-rootfs.tar.gz
+            ${{ runner.temp }}/cm7/out/target/product/n72/system.img
+            ${{ runner.temp }}/cm7/out/target/product/n72/ramdisk.img
+          retention-days: 30

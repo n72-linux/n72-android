@@ -1,0 +1,21 @@
+# default.prop for iPod touch 2G (N72) Gingerbread + Sense 3.5 shell
+ro.secure=0
+ro.allow.mock.location=1
+ro.debuggable=1
+persist.service.adb.enable=0
+ro.sf.lcd_density=160
+ro.product.model=iPod touch 2G
+ro.product.brand=Apple
+ro.product.name=n72
+ro.product.device=n72
+ro.product.board=n72
+ro.carrier=wifi-only
+ro.radio.noril=yes
+ro.telephony.call_ring.multiple=false
+dalvik.vm.heapsize=24m
+dalvik.vm.heapgrowthlimit=16m
+dalvik.vm.dexopt-flags=m=y
+windowsmgr.max_events_per_sec=60
+ro.kernel.android.checkjni=0
+net.dns1=8.8.8.8
+net.dns2=1.1.1.1

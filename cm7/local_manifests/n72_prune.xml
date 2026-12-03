@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+  <!-- Prune unrelated device trees, SoC HALs, and cellular/bloat apps for Apple N72 -->
+  <remove-project name="CyanogenMod/android_device_htc_common" />
+  <remove-project name="CyanogenMod/android_device_htc_7x30-recovery" />
+  <remove-project name="CyanogenMod/android_device_htc_msm7x30-common" />
+  <remove-project name="CyanogenMod/android_device_htc_passion-common" />
+  <remove-project name="CyanogenMod/android_device_lge_star-common" />
+  <remove-project name="CyanogenMod/android_device_lge_victor-common" />
+  <remove-project name="CyanogenMod/android_device_malata_smb-common" />
+  <remove-project name="CyanogenMod/android_device_motorola_common" />
+  <remove-project name="CyanogenMod/android_device_motorola_jordan-common" />
+  <remove-project name="CyanogenMod/android_device_samsung_aries-common" />
+  <remove-project name="CyanogenMod/android_device_samsung_c1-common" />
+  <remove-project name="CyanogenMod/android_device_samsung_charge" />
+  <remove-project name="CyanogenMod/android_device_semc_mogami-common" />
+  <remove-project name="CyanogenMod/android_device_semc_msm7x27-common" />
+  <remove-project name="CyanogenMod/android_device_semc_msm7x30-common" />
+  <remove-project name="CyanogenMod/android_device_semc_zeus-common" />
+
+  <remove-project name="CyanogenMod/android_hardware_msm7k" />
+  <remove-project name="CyanogenMod/android_hardware_qcom_gps" />
+  <remove-project name="CyanogenMod/android_hardware_qcom_media" />
+  <remove-project name="CyanogenMod/android_hardware_ti_omap3" />
+  <remove-project name="CyanogenMod/android_hardware_ti_omap3-compat" />
+  <remove-project name="CyanogenMod/android_hardware_ti_omx" />
+  <remove-project name="CyanogenMod/android_hardware_ti_syslink" />
+  <remove-project name="CyanogenMod/android_hardware_ti_tiler" />
+  <remove-project name="CyanogenMod/android_hardware_ti_wlan" />
+  <remove-project name="CyanogenMod/android_hardware_ti_wpan" />
+
+  <remove-project name="CyanogenMod/android_packages_apps_CMStats" />
+  <remove-project name="CyanogenMod/android_packages_apps_CMUpdateNotify" />
+  <remove-project name="CyanogenMod/android_packages_apps_CMWimaxSettings" />
+  <remove-project name="CyanogenMod/android_packages_apps_FM" />
+  <remove-project name="CyanogenMod/android_packages_apps_Mms" />
+  <remove-project name="CyanogenMod/android_packages_apps_Nfc" />
+  <remove-project name="CyanogenMod/android_packages_apps_SamsungServiceMode" />
+  <remove-project name="CyanogenMod/android_packages_apps_Stk" />
+  <remove-project name="CyanogenMod/android_packages_apps_Tag" />
+  <remove-project name="CyanogenMod/android_packages_apps_Torch" />
+  <remove-project name="CyanogenMod/android_packages_apps_VoiceDialer" />
+
+  <remove-project name="CyanogenMod/android_vendor_qcom_opensource_webkit" />
+</manifest>

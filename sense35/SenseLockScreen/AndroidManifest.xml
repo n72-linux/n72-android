@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.n72.sense.lockscreen"
+    android:versionCode="1"
+    android:versionName="3.5-n72">
+
+    <uses-sdk android:minSdkVersion="10" android:targetSdkVersion="10" />
+
+    <application
+        android:label="Sense Lockscreen"
+        android:theme="@android:style/Theme.Black.NoTitleBar">
+        <activity
+            android:name=".LockScreenActivity"
+            android:label="Sense Lockscreen"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <service android:name=".LockService" android:exported="false" />
+    </application>
+</manifest>

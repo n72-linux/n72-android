@@ -1,0 +1,159 @@
+#!/bin/sh
+# n72-android-ctl - Launch and manage Android 2.3.7 (Gingerbread) inside Alpine on n72
+set -eu
+
+ANDROID_ROOT=${ANDROID_ROOT:-/var/lib/n72-android/rootfs}
+SYSTEM_SRC=${SYSTEM_SRC:-/var/lib/n72-android/system}
+DATA_DIR=${DATA_DIR:-/var/lib/n72-android/data}
+SDCARD_DIR=${SDCARD_DIR:-/var/lib/n72-android/sdcard}
+RUN_DIR=/run/n72-android
+BRIDGE_BIN=${BRIDGE_BIN:-/usr/sbin/n72-input-bridge}
+
+die() {
+	echo "n72-android-ctl: $*" >&2
+	exit 1
+}
+
+check_kernel_compat() {
+	for node in /dev/binder /dev/ashmem /dev/log/main /dev/alarm; do
+		[ -e "$node" ] || die "missing $node (boot n72-android.itb kernel first)"
+	done
+}
+
+is_running() {
+	[ -f "$RUN_DIR/init.pid" ] && kill -0 "$(cat "$RUN_DIR/init.pid")" 2>/dev/null
+}
+
+mount_if_needed() {
+	local target="$1"
+	shift
+	if ! grep -q " $target " /proc/mounts; then
+		mount "$@" "$target"
+	fi
+}
+
+cmd_start() {
+	if is_running; then
+		echo "Android is already running (pid $(cat "$RUN_DIR/init.pid"))"
+		return 0
+	fi
+
+	check_kernel_compat
+	[ -x "$ANDROID_ROOT/init" ] || [ -x "$SYSTEM_SRC/bin/servicemanager" ] || \
+		die "no Android rootfs/system found under $ANDROID_ROOT / $SYSTEM_SRC"
+
+	mkdir -p "$RUN_DIR" "$ANDROID_ROOT" "$DATA_DIR" "$SDCARD_DIR"
+	mkdir -p "$ANDROID_ROOT/system" "$ANDROID_ROOT/data" "$ANDROID_ROOT/cache" \
+		"$ANDROID_ROOT/dev" "$ANDROID_ROOT/proc" "$ANDROID_ROOT/sys" \
+		"$ANDROID_ROOT/mnt/sdcard" "$ANDROID_ROOT/sdcard"
+
+	# Pause Alpine UI and disable fbcon cursor blink
+	if command -v rc-service >/dev/null 2>&1; then
+		rc-service n72-ui stop 2>/dev/null || true
+	fi
+	[ -w /sys/class/graphics/fbcon/cursor_blink ] && echo 0 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null || true
+
+	# Mount /system (ext4 image or directory) and persistent /data
+	if [ -f "${SYSTEM_SRC}.img" ]; then
+		mount_if_needed "$ANDROID_ROOT/system" -o loop,ro "${SYSTEM_SRC}.img"
+	elif [ -d "$SYSTEM_SRC" ] && [ "$SYSTEM_SRC" != "$ANDROID_ROOT/system" ]; then
+		mount_if_needed "$ANDROID_ROOT/system" --bind "$SYSTEM_SRC"
+	fi
+	mount_if_needed "$ANDROID_ROOT/data" --bind "$DATA_DIR"
+	mount_if_needed "$ANDROID_ROOT/mnt/sdcard" --bind "$SDCARD_DIR"
+	mount_if_needed "$ANDROID_ROOT/sdcard" --bind "$SDCARD_DIR"
+	mount_if_needed "$ANDROID_ROOT/cache" -t tmpfs -o size=16m tmpfs
+
+	# Minimal Android /dev + /sys
+	mount_if_needed "$ANDROID_ROOT/dev" --rbind /dev
+	mkdir -p "$ANDROID_ROOT/dev/pts"
+	mount_if_needed "$ANDROID_ROOT/dev/pts" -t devpts devpts
+	mount_if_needed "$ANDROID_ROOT/sys" --rbind /sys
+
+	# Bridge Alpine's active DNS to Android properties
+	if [ -r /etc/resolv.conf ]; then
+		dns1=$(awk '/^nameserver/{print $2; exit}' /etc/resolv.conf || true)
+		[ -n "${dns1:-}" ] && {
+			mkdir -p "$DATA_DIR/local"
+			echo "net.dns1=${dns1}" > "$RUN_DIR/dns.prop"
+		}
+	fi
+
+	# Start Zephyr2 MT-B->A + Home-chord input bridge
+	if [ -x "$BRIDGE_BIN" ]; then
+		"$BRIDGE_BIN" >/var/log/n72-input-bridge.log 2>&1 &
+		echo $! > "$RUN_DIR/bridge.pid"
+		sleep 1
+	fi
+
+	# Launch Android /init in an isolated PID/UTS/IPC/mount namespace
+	unshare --pid --uts --ipc --fork --mount-proc \
+		chroot "$ANDROID_ROOT" /init </dev/null >/var/log/n72-android-init.log 2>&1 &
+	echo $! > "$RUN_DIR/init.pid"
+	echo "Started Android (init pid $(cat "$RUN_DIR/init.pid"))"
+}
+
+cmd_stop() {
+	if [ -f "$RUN_DIR/init.pid" ]; then
+		pid=$(cat "$RUN_DIR/init.pid")
+		kill "$pid" 2>/dev/null || true
+		sleep 1
+		kill -9 "$pid" 2>/dev/null || true
+		rm -f "$RUN_DIR/init.pid"
+	fi
+
+	if [ -f "$RUN_DIR/bridge.pid" ]; then
+		bpid=$(cat "$RUN_DIR/bridge.pid")
+		kill "$bpid" 2>/dev/null || true
+		rm -f "$RUN_DIR/bridge.pid"
+	fi
+
+	# Unmount reverse order
+	for mp in "$ANDROID_ROOT/proc" "$ANDROID_ROOT/dev/pts" "$ANDROID_ROOT/dev" \
+		  "$ANDROID_ROOT/sys" "$ANDROID_ROOT/cache" "$ANDROID_ROOT/sdcard" \
+		  "$ANDROID_ROOT/mnt/sdcard" "$ANDROID_ROOT/data" "$ANDROID_ROOT/system"; do
+		if grep -q " $mp " /proc/mounts; then
+			umount -l "$mp" 2>/dev/null || true
+		fi
+	done
+
+	[ -w /sys/class/graphics/fbcon/cursor_blink ] && echo 1 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null || true
+	if command -v rc-service >/dev/null 2>&1; then
+		rc-service n72-ui start 2>/dev/null || true
+	fi
+	echo "Stopped Android and restored Alpine UI"
+}
+
+cmd_status() {
+	if is_running; then
+		echo "Android running (pid $(cat "$RUN_DIR/init.pid"))"
+		return 0
+	fi
+	echo "Android stopped"
+	return 1
+}
+
+cmd_shell() {
+	is_running || die "Android is not running"
+	exec chroot "$ANDROID_ROOT" /system/bin/sh "$@"
+}
+
+cmd_logcat() {
+	[ -e /dev/log/main ] || die "missing /dev/log/main"
+	if [ -x "$ANDROID_ROOT/system/bin/logcat" ]; then
+		exec chroot "$ANDROID_ROOT" /system/bin/logcat "$@"
+	fi
+	die "no logcat binary in $ANDROID_ROOT/system/bin"
+}
+
+case "${1:-status}" in
+	start) shift; cmd_start "$@" ;;
+	stop) shift; cmd_stop "$@" ;;
+	status) cmd_status ;;
+	shell) shift; cmd_shell "$@" ;;
+	logcat) shift; cmd_logcat "$@" ;;
+	*)
+		echo "Usage: $0 {start|stop|status|shell|logcat}" >&2
+		exit 2
+		;;
+esac

@@ -1,0 +1,7 @@
+# Key layout for n72-input-bridge virtual keypad ("n72-navkeys")
+key 102   HOME              WAKE
+key 116   POWER             WAKE
+key 115   VOLUME_UP
+key 114   VOLUME_DOWN
+key 158   BACK
+key 139   MENU
