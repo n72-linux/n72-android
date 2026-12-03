@@ -78,6 +78,9 @@ jobs:
           rm -f "$CM7_DIR/vendor/cyanogen/products/AndroidProducts.mk" \
                 "$CM7_DIR/vendor/cyanogen/vendorsetup.sh"
 
+          # Fix GCC > 4.7 guard on <sys/resource.h> for Ubuntu 14.04 glibc 2.19 + GCC 4.4
+          sed -i '/#include <signal.h>/a #include <sys/resource.h>' "$CM7_DIR/dalvik/vm/native/dalvik_system_Zygote.c"
+
       - name: Build CM7.2 systemimage & ramdisk for n72
         run: |
           CM7_DIR="$RUNNER_TEMP/cm7"
