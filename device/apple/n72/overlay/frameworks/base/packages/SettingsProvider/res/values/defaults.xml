@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Prevent SurfaceFlinger FBIOBLANK canDraw=0 during extended USB debugging -->
+    <integer name="def_screen_off_timeout">300000</integer>
+</resources>

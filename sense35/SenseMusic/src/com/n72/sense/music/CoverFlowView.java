@@ -133,6 +133,7 @@ public final class CoverFlowView extends View {
         if (w <= 0 || h <= 0) return;
 
         // Dark reflective Sense stage
+        mPaint.setColor(0xFFFFFFFF);
         mPaint.setShader(new LinearGradient(0, 0, 0, h,
             new int[] { 0xFF151920, 0xFF0A0D12, 0xFF06080B },
             null, Shader.TileMode.CLAMP));
@@ -186,11 +187,11 @@ public final class CoverFlowView extends View {
         mPaint.setAlpha((int) (255 * Math.max(0.45f, 1.0f - absD * 0.35f)));
         canvas.drawBitmap(art, 0f, 0f, mPaint);
 
-        // Subtle reflection underneath
+        // Snug reflection right below bottom edge of cover art
         canvas.save();
-        canvas.translate(0f, size * 2.02f);
+        canvas.translate(0f, size * 1.38f);
         canvas.scale(1f, -0.35f);
-        mPaint.setAlpha((int) (68 * Math.max(0.3f, 1.0f - absD * 0.4f)));
+        mPaint.setAlpha((int) (64 * Math.max(0.3f, 1.0f - absD * 0.4f)));
         canvas.drawBitmap(art, 0f, 0f, mPaint);
         canvas.restore();
 

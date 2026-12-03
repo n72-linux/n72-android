@@ -119,7 +119,8 @@ jobs:
           cp -a "$PROD/system/." "$PKG/system/"
 
           # Strip telephony/radio binaries/APKs if pulled in by core.mk
-          rm -f "$PKG/system/app/Phone.apk" \
+          rm -f "$PKG/system/app/Home.apk" \
+              "$PKG/system/app/Phone.apk" \
                 "$PKG/system/app/Mms.apk" \
                 "$PKG/system/app/TelephonyProvider.apk" \
                 "$PKG/system/app/Stk.apk" \

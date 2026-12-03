@@ -13,6 +13,7 @@ PRODUCT_LOCALES := en_US mdpi
 
 # Core utilities, CM7 Theme Engine, ALSA, N72 Gralloc, and Minimal Sense 3.5 Suite
 PRODUCT_PACKAGES += \
+    SystemUI \
     Settings \
     Browser \
     Gallery3D \

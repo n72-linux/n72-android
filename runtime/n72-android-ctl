@@ -5,6 +5,7 @@ set -eu
 ANDROID_ROOT=${ANDROID_ROOT:-/var/lib/n72-android/rootfs}
 SYSTEM_SRC=${SYSTEM_SRC:-/var/lib/n72-android/system}
 DATA_DIR=${DATA_DIR:-/var/lib/n72-android/data}
+CACHE_DIR=${CACHE_DIR:-/var/lib/n72-android/cache}
 SDCARD_DIR=${SDCARD_DIR:-/var/lib/n72-android/sdcard}
 RUN_DIR=/run/n72-android
 BRIDGE_BIN=${BRIDGE_BIN:-/usr/sbin/n72-input-bridge}
@@ -20,8 +21,23 @@ check_kernel_compat() {
 	done
 }
 
+find_chroot_pids() {
+	for p in /proc/[0-9]*/root; do
+		[ -L "$p" ] || continue
+		t=$(readlink "$p" 2>/dev/null || true)
+		if [ "$t" = "$ANDROID_ROOT" ]; then
+			pid=${p#/proc/}
+			pid=${pid%/root}
+			[ "$pid" != "$$" ] && echo "$pid"
+		fi
+	done
+}
+
 is_running() {
-	[ -f "$RUN_DIR/init.pid" ] && kill -0 "$(cat "$RUN_DIR/init.pid")" 2>/dev/null
+	if [ -f "$RUN_DIR/init.pid" ] && kill -0 "$(cat "$RUN_DIR/init.pid")" 2>/dev/null; then
+		return 0
+	fi
+	[ -n "$(find_chroot_pids)" ]
 }
 
 mount_if_needed() {
@@ -34,7 +50,7 @@ mount_if_needed() {
 
 cmd_start() {
 	if is_running; then
-		echo "Android is already running (pid $(cat "$RUN_DIR/init.pid"))"
+		echo "Android is already running (pid $(cat "$RUN_DIR/init.pid" 2>/dev/null || find_chroot_pids | tr '\n' ' '))"
 		return 0
 	fi
 
@@ -42,7 +58,7 @@ cmd_start() {
 	[ -x "$ANDROID_ROOT/init" ] || [ -x "$SYSTEM_SRC/bin/servicemanager" ] || \
 		die "no Android rootfs/system found under $ANDROID_ROOT / $SYSTEM_SRC"
 
-	mkdir -p "$RUN_DIR" "$ANDROID_ROOT" "$DATA_DIR" "$SDCARD_DIR"
+	mkdir -p "$RUN_DIR" "$ANDROID_ROOT" "$DATA_DIR" "$CACHE_DIR" "$SDCARD_DIR"
 	mkdir -p "$ANDROID_ROOT/system" "$ANDROID_ROOT/data" "$ANDROID_ROOT/cache" \
 		"$ANDROID_ROOT/dev" "$ANDROID_ROOT/proc" "$ANDROID_ROOT/sys" \
 		"$ANDROID_ROOT/mnt/sdcard" "$ANDROID_ROOT/sdcard"
@@ -62,7 +78,7 @@ cmd_start() {
 	mount_if_needed "$ANDROID_ROOT/data" --bind "$DATA_DIR"
 	mount_if_needed "$ANDROID_ROOT/mnt/sdcard" --bind "$SDCARD_DIR"
 	mount_if_needed "$ANDROID_ROOT/sdcard" --bind "$SDCARD_DIR"
-	mount_if_needed "$ANDROID_ROOT/cache" -t tmpfs -o size=16m tmpfs
+	mount_if_needed "$ANDROID_ROOT/cache" --bind "$CACHE_DIR"
 
 	# Minimal Android /dev + /sys
 	mkdir -p /dev/graphics
@@ -106,11 +122,21 @@ cmd_stop() {
 		rm -f "$RUN_DIR/init.pid"
 	fi
 
+	pids=$(find_chroot_pids)
+	if [ -n "$pids" ]; then
+		kill $pids 2>/dev/null || true
+		sleep 1
+		pids=$(find_chroot_pids)
+		[ -n "$pids" ] && kill -9 $pids 2>/dev/null || true
+		sleep 1
+	fi
+
 	if [ -f "$RUN_DIR/bridge.pid" ]; then
 		bpid=$(cat "$RUN_DIR/bridge.pid")
 		kill "$bpid" 2>/dev/null || true
 		rm -f "$RUN_DIR/bridge.pid"
 	fi
+	pkill -x n72-input-bridge 2>/dev/null || true
 
 	# Unmount reverse order
 	for mp in "$ANDROID_ROOT/proc" "$ANDROID_ROOT/dev/pts" "$ANDROID_ROOT/dev" \

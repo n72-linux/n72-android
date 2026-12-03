@@ -1,0 +1,105 @@
+#!/bin/sh
+# Standalone Android 2.3.7 early init for iPod touch 2G (N72)
+# Sets up /dev, ZRAM, USB CDC ECM (192.168.7.2), mounts Android root, and execs /init as PID 1.
+export PATH=/sbin:/usr/sbin:/bin:/usr/bin
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+mkdir -p /dev/pts /dev/graphics /mnt/data /newroot
+mount -t devpts devpts /dev/pts 2>/dev/null || true
+[ -e /dev/graphics/fb0 ] || ln -sf /dev/fb0 /dev/graphics/fb0
+chmod 0666 /dev/binder /dev/ashmem /dev/alarm /dev/fb0 /dev/log/* 2>/dev/null || true
+chmod 0666 /sys/power/wake_lock /sys/power/wake_unlock 2>/dev/null || true
+echo on > /dev/.power_state 2>/dev/null && chmod 0666 /dev/.power_state
+mount --bind /dev/.power_state /sys/power/state 2>/dev/null || true
+
+# Disable fbcon cursor blink and ensure LCD panel is on
+[ -w /sys/class/graphics/fbcon/cursor_blink ] && echo 0 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null || true
+[ -w /sys/devices/platform/soc/38900000.lcd/panel_power ] && echo 1 > /sys/devices/platform/soc/38900000.lcd/panel_power 2>/dev/null || true
+
+# 64 MiB LZ4 ZRAM swap for 128 MiB iPod touch 2G
+if [ -e /sys/block/zram0/disksize ]; then
+	[ -w /sys/block/zram0/comp_algorithm ] && echo lz4 > /sys/block/zram0/comp_algorithm 2>/dev/null || true
+	echo 67108864 > /sys/block/zram0/disksize 2>/dev/null || true
+	/sbin/mkswap /dev/zram0 >/dev/null 2>&1 && /sbin/swapon /dev/zram0 2>/dev/null || true
+fi
+
+# Bring up USB CDC ECM (usb0 = 192.168.7.2) synchronously for ADB-over-TCP before switch_root
+mount -t configfs none /sys/kernel/config 2>/dev/null || true
+G=/sys/kernel/config/usb_gadget/n72
+UDC=""
+i=0
+while [ "$i" -lt 50 ] && [ -z "$UDC" ]; do
+	for u in /sys/class/udc/*; do
+		[ -e "$u" ] && { UDC=$(basename "$u"); break; }
+	done
+	[ -z "$UDC" ] && { i=$((i + 1)); usleep 200000; }
+done
+if [ -n "$UDC" ] && [ ! -d "$G" ]; then
+	mkdir -p "$G/strings/0x409" "$G/configs/c.1/strings/0x409" "$G/functions/ecm.usb0"
+	echo 0x0525 > "$G/idVendor"
+	echo 0xa4a1 > "$G/idProduct"
+	echo 0x0200 > "$G/bcdUSB"
+	echo 0x02 > "$G/bDeviceClass"
+	echo Apple > "$G/strings/0x409/manufacturer"
+	echo "iPod touch 2G (N72)" > "$G/strings/0x409/product"
+	echo n72-android > "$G/strings/0x409/serialnumber"
+	echo "CDC Ethernet" > "$G/configs/c.1/strings/0x409/configuration"
+	echo 500 > "$G/configs/c.1/MaxPower"
+	echo 02:72:00:00:00:01 > "$G/functions/ecm.usb0/host_addr"
+	echo 02:72:00:00:00:02 > "$G/functions/ecm.usb0/dev_addr"
+	ln -sf "$G/functions/ecm.usb0" "$G/configs/c.1/"
+	echo "$UDC" > "$G/UDC" 2>/dev/null || true
+fi
+n=0
+while ! /sbin/ifconfig usb0 192.168.7.2 netmask 255.255.255.0 up 2>/dev/null && [ "$n" -lt 25 ]; do
+	usleep 200000
+	n=$((n + 1))
+done
+
+# Locate NAND storage & attach standalone Android root
+if ! grep -qw ramroot /proc/cmdline; then
+	n=0
+	while [ ! -b /dev/nanddata ] && [ "$n" -lt 60 ]; do
+		usleep 500000
+		n=$((n + 1))
+	done
+	if [ -b /dev/nanddata ] && mount -t hfsplus -o ro,force /dev/nanddata /mnt/data 2>/dev/null; then
+		if [ -f /mnt/data/android.img ]; then
+			n72-img attach -w /mnt/data/android.img >/dev/kmsg 2>&1 || true
+			umount /mnt/data
+			mount -t ext4 -o noatime,commit=15,errors=remount-ro /dev/nandlinux /newroot 2>/dev/kmsg || true
+		elif [ -f /mnt/data/linux.img ]; then
+			n72-img attach -w /mnt/data/linux.img >/dev/kmsg 2>&1 || true
+			umount /mnt/data
+			mkdir -p /mnt/nand
+			if mount -t ext4 -o noatime,commit=15,errors=remount-ro /dev/nandlinux /mnt/nand 2>/dev/kmsg; then
+				BASE=/mnt/nand/var/lib/n72-android
+				if [ -x "$BASE/rootfs/init" ]; then
+					mkdir -p "$BASE/data" "$BASE/cache" "$BASE/sdcard"
+					mount --bind "$BASE/rootfs" /newroot
+					mkdir -p /newroot/data /newroot/cache /newroot/sdcard /newroot/mnt/sdcard /newroot/dev /newroot/proc /newroot/sys
+					mount --bind "$BASE/data" /newroot/data
+					mount --bind "$BASE/cache" /newroot/cache
+					mount --bind "$BASE/sdcard" /newroot/sdcard
+					mount --bind "$BASE/sdcard" /newroot/mnt/sdcard
+				fi
+				umount -l /mnt/nand 2>/dev/null || true
+			fi
+		else
+			umount /mnt/data 2>/dev/null || true
+		fi
+	fi
+fi
+
+if [ -x /newroot/init ]; then
+	echo "n72-android: switching to standalone Android /init (PID 1)" > /dev/kmsg
+	mount -o move /dev /newroot/dev
+	mount -o move /sys /newroot/sys
+	mount -o move /proc /newroot/proc
+	exec /sbin/switch_root /newroot /init
+fi
+
+echo "n72-android: standalone root not found, falling back to rescue shell" > /dev/kmsg
+exec /sbin/init

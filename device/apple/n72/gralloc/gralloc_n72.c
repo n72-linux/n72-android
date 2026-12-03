@@ -174,7 +174,23 @@ static int n72_fb_post(struct framebuffer_device_t *dev, buffer_handle_t buffer)
 			size_t copy_bytes = ctx->fi.line_length * ctx->vi.yres;
 			if (copy_bytes > (size_t)hnd->size)
 				copy_bytes = (size_t)hnd->size;
-			memcpy(ctx->fb_map, src, copy_bytes);
+			if (ctx->vi.bits_per_pixel == 32 &&
+			    ctx->vi.red.offset == 16 &&
+			    ctx->vi.blue.offset == 0 &&
+			    (((unsigned long)src | (unsigned long)ctx->fb_map | copy_bytes) & 3UL) == 0) {
+				const uint32_t *s32 = (const uint32_t *)src;
+				uint32_t *d32 = (uint32_t *)ctx->fb_map;
+				size_t n = copy_bytes >> 2;
+				size_t i;
+				for (i = 0; i < n; i++) {
+					uint32_t px = s32[i];
+					d32[i] = (px & 0xFF00FF00u) |
+						 ((px & 0x00FF0000u) >> 16) |
+						 ((px & 0x000000FFu) << 16);
+				}
+			} else {
+				memcpy(ctx->fb_map, src, copy_bytes);
+			}
 		}
 		if (unmap_src)
 			munmap(src, (size_t)hnd->size);
@@ -257,7 +273,7 @@ static int n72_gralloc_device_open(const struct hw_module_t *module,
 		*(uint32_t *)&ctx->device.height = ctx->vi.yres;
 		*(int *)&ctx->device.stride = (int)(ctx->fi.line_length / (ctx->vi.bits_per_pixel / 8));
 		*(int *)&ctx->device.format = (ctx->vi.bits_per_pixel == 16)
-			? HAL_PIXEL_FORMAT_RGB_565 : HAL_PIXEL_FORMAT_BGRA_8888;
+			? HAL_PIXEL_FORMAT_RGB_565 : HAL_PIXEL_FORMAT_RGBX_8888;
 		*(float *)&ctx->device.xdpi = 163.0f;
 		*(float *)&ctx->device.ydpi = 163.0f;
 		*(float *)&ctx->device.fps = 60.0f;

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Apple iPod touch 2G (n72) has no cellular baseband/modem -->
+    <bool name="config_statusbar_hide_phone_signal">true</bool>
+</resources>

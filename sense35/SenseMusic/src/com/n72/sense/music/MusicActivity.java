@@ -5,7 +5,10 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.drawable.ClipDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.media.MediaPlayer;
 import android.os.Bundle;
 import android.os.Handler;
@@ -126,6 +129,19 @@ public final class MusicActivity extends Activity {
         ctrl.addView(mArtistView);
 
         mSeekBar = new SeekBar(this);
+        GradientDrawable trackGd = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM, new int[] { 0xFF1A1E24, 0xFF2E343C });
+        trackGd.setCornerRadius(4f * d);
+        GradientDrawable fillGd = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM, new int[] { 0xFF9AE824, 0xFF7FB118, 0xFF4B7A00 });
+        fillGd.setCornerRadius(4f * d);
+        LayerDrawable ld = new LayerDrawable(new Drawable[] {
+            trackGd,
+            new ClipDrawable(fillGd, Gravity.LEFT, ClipDrawable.HORIZONTAL)
+        });
+        ld.setId(0, android.R.id.background);
+        ld.setId(1, android.R.id.progress);
+        mSeekBar.setProgressDrawable(ld);
         mSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar sb, int prog, boolean fromUser) {
                 if (fromUser && mPlayer != null) mPlayer.seekTo(prog);
@@ -157,9 +173,15 @@ public final class MusicActivity extends Activity {
         next.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { stepTrack(1); }
         });
-        btns.addView(prev, new LinearLayout.LayoutParams(0, (int) (40 * d), 1f));
-        btns.addView(mPlayBtn, new LinearLayout.LayoutParams(0, (int) (40 * d), 1.2f));
-        btns.addView(next, new LinearLayout.LayoutParams(0, (int) (40 * d), 1f));
+        btns.addView(prev, new LinearLayout.LayoutParams(0, (int) (41 * d), 1f));
+        View div1 = new View(this);
+        div1.setBackgroundColor(0xFF3A404A);
+        btns.addView(div1, new LinearLayout.LayoutParams(2, (int) (41 * d)));
+        btns.addView(mPlayBtn, new LinearLayout.LayoutParams(0, (int) (41 * d), 1.2f));
+        View div2 = new View(this);
+        div2.setBackgroundColor(0xFF3A404A);
+        btns.addView(div2, new LinearLayout.LayoutParams(2, (int) (41 * d)));
+        btns.addView(next, new LinearLayout.LayoutParams(0, (int) (41 * d), 1f));
         ctrl.addView(btns);
         root.addView(ctrl);
 
@@ -193,8 +215,8 @@ public final class MusicActivity extends Activity {
         b.setTextSize(12.5f);
         GradientDrawable gd = new GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[] { 0xFF4E5662, 0xFF22262E });
-        gd.setCornerRadius(6f * d);
+            new int[] { 0xFF424852, 0xFF1C2026 });
+        gd.setStroke(1, 0x5588909C);
         b.setBackgroundDrawable(gd);
         return b;
     }
@@ -204,14 +226,14 @@ public final class MusicActivity extends Activity {
         b.setText(label);
         b.setTextColor(Color.WHITE);
         b.setTextSize(12.5f);
-        b.setBackgroundColor(tab == 0 ? 0xFF4B7A00 : 0xFF1A1F28);
+        b.setBackgroundColor(tab == 0 ? 0xFF7FB118 : 0xFF1A1F28);
         b.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 boolean showList = (tab == 1);
                 mCoverFlow.setVisibility(showList ? View.GONE : View.VISIBLE);
                 mListView.setVisibility(showList ? View.VISIBLE : View.GONE);
-                mTabNow.setBackgroundColor(!showList ? 0xFF4B7A00 : 0xFF1A1F28);
-                mTabList.setBackgroundColor(showList ? 0xFF4B7A00 : 0xFF1A1F28);
+                mTabNow.setBackgroundColor(!showList ? 0xFF7FB118 : 0xFF1A1F28);
+                mTabList.setBackgroundColor(showList ? 0xFF7FB118 : 0xFF1A1F28);
             }
         });
         return b;

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <drawable name="shade_bgcolor">#eb191919</drawable>
+    <drawable name="notification_header_text_color">#ffe4e8ec</drawable>
+    <drawable name="notification_number_text_color">#ffffffff</drawable>
+    <color name="carrier_label_text_color">#ffffffff</color>
+    <color name="clear_button_text_color">#ffffffff</color>
+</resources>

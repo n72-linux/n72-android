@@ -6,8 +6,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 OUT_DIR=$(cd "$HERE/.." && pwd)/out
 BUILD_DIR="$HERE/build"
 SDK=${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}
-BT="$SDK/build-tools/35.0.1"
-ANDROID_JAR="$SDK/platforms/android-30/android.jar"
+BT=${BT:-$(ls -d "$SDK"/build-tools/* 2>/dev/null | sort -V | tail -n 1)}
+ANDROID_JAR=${ANDROID_JAR:-$(ls "$SDK"/platforms/*/android.jar 2>/dev/null | sort -V | tail -n 1)}
 KEYSTORE="$HERE/debug.keystore"
 
 [ -x "$BT/aapt2" ] || { echo "missing $BT/aapt2" >&2; exit 1; }
@@ -35,13 +35,19 @@ build_one() {
     mkdir -p "$work/gen" "$work/classes" "$work/dex"
 
     echo "=== Building $name (API 10 / DEX v035) ==="
+    local res_args=""
+    if [ -d "$pkg_dir/res" ]; then
+        "$BT/aapt2" compile --dir "$pkg_dir/res" -o "$work/res.zip"
+        res_args="$work/res.zip"
+    fi
     "$BT/aapt2" link \
         --manifest "$pkg_dir/AndroidManifest.xml" \
         -I "$ANDROID_JAR" \
         --min-sdk-version 10 \
         --target-sdk-version 10 \
         --java "$work/gen" \
-        -o "$work/unsigned-unaligned.apk"
+        -o "$work/unsigned-unaligned.apk" \
+        $res_args
 
     find "$pkg_dir/src" "$work/gen" -name '*.java' > "$work/sources.list"
     javac -source 1.8 -target 1.8 -Xlint:-options \

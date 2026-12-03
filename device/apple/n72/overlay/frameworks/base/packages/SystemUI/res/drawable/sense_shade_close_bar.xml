@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Clean-room Sense 3.5 glossy charcoal shade drag handle -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#ff0a0c0f" />
+        </shape>
+    </item>
+    <item android:top="1px">
+        <shape android:shape="rectangle">
+            <gradient
+                android:startColor="#ff4d535c"
+                android:centerColor="#ff22262c"
+                android:endColor="#ff14171c"
+                android:angle="270" />
+        </shape>
+    </item>
+    <item android:top="1px" android:bottom="23dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#40ffffff" />
+        </shape>
+    </item>
+    <item android:left="136dp" android:right="136dp" android:top="11dp" android:bottom="10dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="2dp" />
+            <solid android:color="#aa9098a4" />
+        </shape>
+    </item>
+</layer-list>

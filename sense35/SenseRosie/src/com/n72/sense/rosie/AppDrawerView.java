@@ -24,7 +24,9 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * Sense 3.5 App Drawer with live PackageManager query and bottom All / Frequent / Sense tabs.
+ * Sense 3.5 App Drawer matched to Pico HVGA RE (`all_apps_tab_view.xml`):
+ * - #FF191919 window background, 48dp brushed dark Sense header
+ * - 4-column grid, bottom 50dp 3-tab Carousel bar (All | Frequent | Downloaded) with #FF7FB118 accent.
  */
 public final class AppDrawerView extends LinearLayout {
     public interface Listener {
@@ -37,14 +39,14 @@ public final class AppDrawerView extends LinearLayout {
         String pkg;
         String cls;
         Drawable icon;
+        boolean isSystem;
     }
 
     private final List<AppEntry> mAllApps = new ArrayList<AppEntry>();
     private final List<AppEntry> mShownApps = new ArrayList<AppEntry>();
     private final GridView mGrid;
     private final AppAdapter mAdapter;
-    private final Button mTabAll;
-    private final Button mTabSense;
+    private final Button[] mTabs = new Button[3];
     private final Listener mListener;
     private int mTab = 0;
 
@@ -52,47 +54,54 @@ public final class AppDrawerView extends LinearLayout {
         super(context);
         mListener = listener;
         setOrientation(VERTICAL);
-        setBackgroundColor(0xEB0E1117);
+        setBackgroundColor(0xF5191919);
 
         float d = getResources().getDisplayMetrics().density;
 
-        // Top glossy Sense header
+        // Top glossy Sense header (RE: #4E5560 -> #1E2228)
         LinearLayout header = new LinearLayout(context);
         header.setOrientation(HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding((int) (12 * d), (int) (8 * d), (int) (12 * d), (int) (8 * d));
+        header.setPadding((int) (12 * d), (int) (6 * d), (int) (10 * d), (int) (6 * d));
         GradientDrawable hdrBg = new GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[] { 0xFF3E4550, 0xFF1A1E24 });
+            new int[] { 0xFF4E5560, 0xFF1E2228 });
         header.setBackgroundDrawable(hdrBg);
 
         TextView title = new TextView(context);
-        title.setText("All Apps");
+        title.setText("All apps");
         title.setTextColor(Color.WHITE);
-        title.setTextSize(15f);
-        LayoutParams tp = new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        header.addView(title, tp);
+        title.setTextSize(16f);
+        title.setShadowLayer(1.2f, 0f, -1f, 0xFF000000);
+        header.addView(title, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         Button closeBtn = new Button(context);
         closeBtn.setText("Home");
-        closeBtn.setTextSize(11f);
+        closeBtn.setTextSize(11.5f);
         closeBtn.setTextColor(Color.WHITE);
-        closeBtn.setBackgroundColor(0xFF38404C);
+        GradientDrawable btnBg = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] { 0xFF565E6A, 0xFF262B32 });
+        btnBg.setCornerRadius(4f * d);
+        btnBg.setStroke(1, 0x889AA2AE);
+        closeBtn.setBackgroundDrawable(btnBg);
         closeBtn.setOnClickListener(new OnClickListener() {
-            @Override
-            public void onClick(View v) {
+            @Override public void onClick(View v) {
                 if (mListener != null) mListener.onCloseDrawer();
             }
         });
-        header.addView(closeBtn);
-        addView(header, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                                         ViewGroup.LayoutParams.WRAP_CONTENT));
+        header.addView(closeBtn, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (int) (32 * d)));
+        addView(header, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (46 * d)));
+
+        View sep = new View(context);
+        sep.setBackgroundColor(0xFF000000);
+        addView(sep, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
         mGrid = new GridView(context);
         mGrid.setNumColumns(4);
-        mGrid.setVerticalSpacing((int) (10 * d));
-        mGrid.setHorizontalSpacing((int) (4 * d));
-        mGrid.setPadding((int) (6 * d), (int) (10 * d), (int) (6 * d), (int) (6 * d));
+        mGrid.setVerticalSpacing((int) (6 * d));
+        mGrid.setHorizontalSpacing((int) (2 * d));
+        mGrid.setPadding((int) (4 * d), (int) (6 * d), (int) (4 * d), (int) (6 * d));
         mAdapter = new AppAdapter();
         mGrid.setAdapter(mAdapter);
         mGrid.setOnItemClickListener(new AdapterView.OnItemClickListener() {
@@ -113,36 +122,49 @@ public final class AppDrawerView extends LinearLayout {
         });
         addView(mGrid, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Bottom Sense 3.5 tabs
+        // Bottom Sense 3.5 Carousel 3-tab strip: All | Frequent | Downloaded
         LinearLayout tabBar = new LinearLayout(context);
         tabBar.setOrientation(HORIZONTAL);
-        tabBar.setBackgroundColor(0xFF171B22);
-        mTabAll = makeTabButton("All", 0);
-        mTabSense = makeTabButton("Sense", 1);
-        tabBar.addView(mTabAll, new LayoutParams(0, (int) (42 * d), 1f));
-        tabBar.addView(mTabSense, new LayoutParams(0, (int) (42 * d), 1f));
-        addView(tabBar, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                                         ViewGroup.LayoutParams.WRAP_CONTENT));
+        tabBar.setBackgroundColor(0xFF0E1014);
+        String[] labels = { "All", "Frequent", "Downloaded" };
+        for (int i = 0; i < 3; i++) {
+            mTabs[i] = makeTabButton(labels[i], i, d);
+            tabBar.addView(mTabs[i], new LayoutParams(0, (int) (48 * d), 1f));
+        }
+        updateTabStyles();
+        addView(tabBar, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         reloadApps();
     }
 
-    private Button makeTabButton(String label, final int idx) {
+    private Button makeTabButton(String label, final int idx, float d) {
         Button b = new Button(getContext());
         b.setText(label);
         b.setTextColor(Color.WHITE);
-        b.setTextSize(12.5f);
-        b.setBackgroundColor(idx == 0 ? 0xFF4B7A00 : 0xFF1E242E);
+        b.setTextSize(12f);
+        b.setSingleLine(true);
+        b.setPadding((int) (2 * d), (int) (4 * d), (int) (2 * d), (int) (4 * d));
         b.setOnClickListener(new OnClickListener() {
-            @Override
-            public void onClick(View v) {
+            @Override public void onClick(View v) {
                 mTab = idx;
-                mTabAll.setBackgroundColor(mTab == 0 ? 0xFF4B7A00 : 0xFF1E242E);
-                mTabSense.setBackgroundColor(mTab == 1 ? 0xFF4B7A00 : 0xFF1E242E);
+                updateTabStyles();
                 filterApps();
             }
         });
         return b;
+    }
+
+    private void updateTabStyles() {
+        for (int i = 0; i < 3; i++) {
+            boolean active = (i == mTab);
+            GradientDrawable gd = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                active ? new int[] { 0xFF94DC20, 0xFF7FB118, 0xFF4B7A00 }
+                       : new int[] { 0xFF282D34, 0xFF14171C });
+            gd.setStroke(1, active ? 0xFFD0F7A7 : 0xFF080A0D);
+            mTabs[i].setBackgroundDrawable(gd);
+            mTabs[i].setTextColor(active ? 0xFFFFFFFF : 0xFFB8C0C8);
+        }
     }
 
     public void reloadApps() {
@@ -159,6 +181,8 @@ public final class AppDrawerView extends LinearLayout {
                 e.pkg = ri.activityInfo.packageName;
                 e.cls = ri.activityInfo.name;
                 e.icon = ri.loadIcon(pm);
+                e.isSystem = (ri.activityInfo.applicationInfo != null
+                    && (ri.activityInfo.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0);
                 mAllApps.add(e);
             }
         }
@@ -175,8 +199,19 @@ public final class AppDrawerView extends LinearLayout {
         mShownApps.clear();
         for (int i = 0; i < mAllApps.size(); i++) {
             AppEntry e = mAllApps.get(i);
-            if (mTab == 0 || e.pkg.startsWith("com.n72.sense")) {
+            if (mTab == 0) {
                 mShownApps.add(e);
+            } else if (mTab == 1) {
+                if (e.pkg.startsWith("com.n72.sense")
+                        || e.pkg.contains("settings")
+                        || e.pkg.contains("browser")
+                        || e.pkg.contains("gallery")) {
+                    mShownApps.add(e);
+                }
+            } else {
+                if (!e.isSystem || e.pkg.startsWith("com.n72.")) {
+                    mShownApps.add(e);
+                }
             }
         }
         mAdapter.notifyDataSetChanged();
@@ -198,12 +233,13 @@ public final class AppDrawerView extends LinearLayout {
                 cell.setPadding((int) (2 * d), (int) (4 * d), (int) (2 * d), (int) (4 * d));
                 ImageView iv = new ImageView(getContext());
                 iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                cell.addView(iv, new LayoutParams((int) (46 * d), (int) (46 * d)));
+                cell.addView(iv, new LayoutParams((int) (48 * d), (int) (48 * d)));
                 TextView tv = new TextView(getContext());
                 tv.setTextColor(0xFFF2F5F8);
-                tv.setTextSize(11f);
+                tv.setTextSize(11.5f);
                 tv.setGravity(Gravity.CENTER_HORIZONTAL);
                 tv.setSingleLine(true);
+                tv.setShadowLayer(1f, 1f, 1f, 0xFF000000);
                 cell.addView(tv, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                                                   ViewGroup.LayoutParams.WRAP_CONTENT));
             }

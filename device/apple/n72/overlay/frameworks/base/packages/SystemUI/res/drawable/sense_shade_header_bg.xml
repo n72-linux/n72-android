@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Clean-room Sense 3.5 brushed metallic shade header (RE: #808488->#505450 over #202428->#080400) -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#ff000000" />
+        </shape>
+    </item>
+    <item android:top="1px" android:bottom="1px">
+        <shape android:shape="rectangle">
+            <gradient
+                android:startColor="#ff24282e"
+                android:endColor="#ff0a0c0e"
+                android:angle="270" />
+        </shape>
+    </item>
+    <item android:top="1px" android:bottom="28dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:startColor="#ff7c8086"
+                android:endColor="#ff4c5054"
+                android:angle="270" />
+        </shape>
+    </item>
+</layer-list>

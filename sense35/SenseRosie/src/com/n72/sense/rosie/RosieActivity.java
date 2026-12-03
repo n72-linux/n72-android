@@ -10,7 +10,10 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -38,7 +41,7 @@ public final class RosieActivity extends Activity {
     private AppDrawerView mDrawer;
     private LeapOverviewView mLeap;
     private CarouselOverlayView mCarousel;
-    private LinearLayout mPageDots;
+    private PageTrackView mPageTrack;
     private LinearLayout mSoftNavBar;
 
     private final BroadcastReceiver mMusicReceiver = new BroadcastReceiver() {
@@ -75,10 +78,11 @@ public final class RosieActivity extends Activity {
             @Override
             public void onScrollProgress(float norm0to1) {
                 mBokeh.setParallax(norm0to1);
+                if (mPageTrack != null) mPageTrack.setProgress(norm0to1);
             }
             @Override
             public void onPageChanged(int page) {
-                updatePageDots(page);
+                if (mPageTrack != null) mPageTrack.setProgress(page / 4f);
             }
             @Override
             public void onFastFlick(float velocityX) {
@@ -104,23 +108,12 @@ public final class RosieActivity extends Activity {
         homeLayer.addView(mWorkspace, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Subtle Sense page indicator dots above the curved dock
-        mPageDots = new LinearLayout(this);
-        mPageDots.setOrientation(LinearLayout.HORIZONTAL);
-        mPageDots.setGravity(Gravity.CENTER);
-        for (int i = 0; i < 5; i++) {
-            View dot = new View(this);
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                (int) (6 * d), (int) (6 * d));
-            dlp.leftMargin = (int) (4 * d);
-            dlp.rightMargin = (int) (4 * d);
-            mPageDots.addView(dot, dlp);
-        }
-        updatePageDots(2);
-        homeLayer.addView(mPageDots, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, (int) (12 * d)));
+        // Sense 3.5 page scroll track (home_nav_bg 250x3dp rail + 26x3dp indicator above dock)
+        mPageTrack = new PageTrackView(this);
+        homeLayer.addView(mPageTrack, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, (int) (8 * d)));
 
-        // Iconic Curved Metallic Rosie Dock
+        // Iconic Curved Metallic Rosie Dock (56dp RE height)
         mDock = new RosieDockView(this);
         mDock.setListener(new RosieDockView.Listener() {
             @Override public void onAppsClicked() { openDrawer(); }
@@ -128,7 +121,7 @@ public final class RosieActivity extends Activity {
             @Override public void onPersonalizeClicked() { showPersonalizeDialog(); }
         });
         homeLayer.addView(mDock, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, (int) (58 * d)));
+            ViewGroup.LayoutParams.MATCH_PARENT, (int) (56 * d)));
 
         // Optional compact Soft Back/Menu pill for single-button convenience
         mSoftNavBar = new LinearLayout(this);
@@ -264,14 +257,38 @@ public final class RosieActivity extends Activity {
         return b;
     }
 
-    private void updatePageDots(int active) {
-        float d = getResources().getDisplayMetrics().density;
-        for (int i = 0; i < mPageDots.getChildCount(); i++) {
-            GradientDrawable gd = new GradientDrawable();
-            gd.setShape(GradientDrawable.OVAL);
-            gd.setColor(i == active ? 0xFF8BD818 : 0x66FFFFFF);
-            gd.setSize((int) (6 * d), (int) (6 * d));
-            mPageDots.getChildAt(i).setBackgroundDrawable(gd);
+    private static final class PageTrackView extends View {
+        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF mRect = new RectF();
+        private float mProg = 0.5f;
+
+        PageTrackView(Context ctx) { super(ctx); }
+
+        void setProgress(float norm0to1) {
+            mProg = Math.max(0f, Math.min(1f, norm0to1));
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float d = getResources().getDisplayMetrics().density;
+            float trackW = Math.min(w - 24f * d, 250f * d);
+            float trackH = Math.max(2f, 3f * d);
+            float tx = (w - trackW) * 0.5f;
+            float ty = (h - trackH) * 0.5f;
+
+            mPaint.setColor(0x48000000);
+            mRect.set(tx, ty, tx + trackW, ty + trackH);
+            canvas.drawRoundRect(mRect, trackH * 0.5f, trackH * 0.5f, mPaint);
+
+            float thumbW = Math.min(trackW * 0.35f, 26f * d);
+            float thumbX = tx + (trackW - thumbW) * mProg;
+            mPaint.setColor(0xE8FFFFFF);
+            mRect.set(thumbX, ty, thumbX + thumbW, ty + trackH);
+            canvas.drawRoundRect(mRect, trackH * 0.5f, trackH * 0.5f, mPaint);
         }
     }
 

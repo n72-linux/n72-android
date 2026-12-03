@@ -251,14 +251,15 @@ public final class WorkspaceView extends ViewGroup {
 
         TextView tv = new TextView(ctx);
         tv.setText(label);
-        tv.setTextColor(0xFFF6F8FA);
-        tv.setTextSize(11f);
+        tv.setTextColor(0xFFFFFFFF);
+        tv.setTextSize(11.5f);
         tv.setSingleLine(true);
         tv.setGravity(Gravity.CENTER);
+        tv.setShadowLayer(1.2f, 1f, 1f, 0xFF000000);
         tv.setPadding((int) (6 * d), (int) (1 * d), (int) (6 * d), (int) (1.5f * d));
         GradientDrawable pill = new GradientDrawable();
-        pill.setColor(0x88000000);
-        pill.setCornerRadius(7f * d);
+        pill.setColor(0xB2191919);
+        pill.setCornerRadius(8f * d);
         tv.setBackgroundDrawable(pill);
 
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
