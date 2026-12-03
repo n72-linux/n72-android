@@ -17,6 +17,8 @@ RUN dpkg --add-architecture i386 \
         g++-4.4-multilib \
         gcc-4.4 \
         gcc-4.4-multilib \
+        gcc-multilib \
+        g++-multilib \
         gperf \
         lib32ncurses5-dev \
         lib32readline-gplv2-dev \
@@ -54,7 +56,10 @@ RUN ln -sf /usr/bin/gcc-4.4 /usr/bin/gcc \
     && ln -sf /usr/lib/jvm/java-6-openjdk-amd64/bin/java /usr/bin/java \
     && ln -sf /usr/lib/jvm/java-6-openjdk-amd64/bin/javac /usr/bin/javac \
     && ln -sf /usr/lib/jvm/java-6-openjdk-amd64/bin/jar /usr/bin/jar \
-    && ln -sf /usr/lib/jvm/java-6-openjdk-amd64/bin/javadoc /usr/bin/javadoc
+    && ln -sf /usr/lib/jvm/java-6-openjdk-amd64/bin/javadoc /usr/bin/javadoc \
+    && ([ -e /usr/include/asm ] || ln -s /usr/include/x86_64-linux-gnu/asm /usr/include/asm) \
+    && printf '#include <errno.h>\n' | gcc -m32 -x c -c - -o /dev/null \
+    && printf '#include <iostream>\n#include <errno.h>\n' | g++ -m32 -x c++ -c - -o /dev/null
 
 ENV JAVA_HOME=/usr/lib/jvm/java-6-openjdk-amd64
 ENV PATH=/usr/local/bin:/usr/lib/jvm/java-6-openjdk-amd64/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
