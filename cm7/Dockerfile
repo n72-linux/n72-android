@@ -19,6 +19,7 @@ RUN dpkg --add-architecture i386 \
         gcc-4.4-multilib \
         gperf \
         lib32ncurses5-dev \
+        lib32readline-gplv2-dev \
         lib32z1-dev \
         libc6-dev-i386 \
         libgl1-mesa-dev \
@@ -49,6 +50,7 @@ RUN mkdir -p /tmp/bison-build && cd /tmp/bison-build \
 RUN ln -sf /usr/bin/gcc-4.4 /usr/bin/gcc \
     && ln -sf /usr/bin/g++-4.4 /usr/bin/g++ \
     && ln -sf /usr/bin/python2.7 /usr/bin/python \
+    && ln -sf /usr/bin/python2.7 /usr/bin/python2 \
     && ln -sf /usr/lib/jvm/java-6-openjdk-amd64/bin/java /usr/bin/java \
     && ln -sf /usr/lib/jvm/java-6-openjdk-amd64/bin/javac /usr/bin/javac \
     && ln -sf /usr/lib/jvm/java-6-openjdk-amd64/bin/jar /usr/bin/jar \
