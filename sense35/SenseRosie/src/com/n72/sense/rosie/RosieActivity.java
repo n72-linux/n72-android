@@ -78,11 +78,11 @@ public final class RosieActivity extends Activity {
             @Override
             public void onScrollProgress(float norm0to1) {
                 mBokeh.setParallax(norm0to1);
-                if (mPageTrack != null) mPageTrack.setProgress(norm0to1);
+                if (mPageTrack != null) mPageTrack.showWithProgress(norm0to1);
             }
             @Override
             public void onPageChanged(int page) {
-                if (mPageTrack != null) mPageTrack.setProgress(page / 4f);
+                if (mPageTrack != null) mPageTrack.showWithProgress(page / 4f);
             }
             @Override
             public void onFastFlick(float velocityX) {
@@ -108,12 +108,12 @@ public final class RosieActivity extends Activity {
         homeLayer.addView(mWorkspace, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Sense 3.5 page scroll track (home_nav_bg 250x3dp rail + 26x3dp indicator above dock)
+        // Sense 3.5 page scroll track (auto-hides when idle, appears during swipe)
         mPageTrack = new PageTrackView(this);
         homeLayer.addView(mPageTrack, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, (int) (8 * d)));
+            ViewGroup.LayoutParams.MATCH_PARENT, (int) (7 * d)));
 
-        // Iconic Curved Metallic Rosie Dock (56dp RE height)
+        // Iconic Curved Metallic Rosie Dock (52dp height)
         mDock = new RosieDockView(this);
         mDock.setListener(new RosieDockView.Listener() {
             @Override public void onAppsClicked() { openDrawer(); }
@@ -121,7 +121,7 @@ public final class RosieActivity extends Activity {
             @Override public void onPersonalizeClicked() { showPersonalizeDialog(); }
         });
         homeLayer.addView(mDock, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, (int) (56 * d)));
+            ViewGroup.LayoutParams.MATCH_PARENT, (int) (52 * d)));
 
         // Optional compact Soft Back/Menu pill for single-button convenience
         mSoftNavBar = new LinearLayout(this);
@@ -261,16 +261,27 @@ public final class RosieActivity extends Activity {
         private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF mRect = new RectF();
         private float mProg = 0.5f;
+        private boolean mVisibleTrack = false;
+        private final Runnable mHideRun = new Runnable() {
+            @Override public void run() {
+                mVisibleTrack = false;
+                invalidate();
+            }
+        };
 
         PageTrackView(Context ctx) { super(ctx); }
 
-        void setProgress(float norm0to1) {
+        void showWithProgress(float norm0to1) {
             mProg = Math.max(0f, Math.min(1f, norm0to1));
+            mVisibleTrack = true;
+            removeCallbacks(mHideRun);
+            postDelayed(mHideRun, 650L);
             invalidate();
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
+            if (!mVisibleTrack) return;
             int w = getWidth();
             int h = getHeight();
             if (w <= 0 || h <= 0) return;

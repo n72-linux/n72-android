@@ -6,53 +6,42 @@ import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
+import android.graphics.Rect;
 import android.graphics.Shader;
 import android.view.View;
 
 /**
- * HTC Sense 3.5 live Bokeh wallpaper backdrop.
- * Pre-caches static backdrop gradient & bokeh orb sprites into compact bitmaps
- * for smooth multi-screen parallax on ARMv6 software rendering.
+ * HTC Sense 3.5 EVO 4G bokeh wallpaper.
+ * Pre-renders the entire cobalt -> emerald -> violet -> amber gradient and soft creamy
+ * bokeh discs ONCE into a single opaque RGB_565 panning strip for zero overdraw on ARMv6.
  */
 public final class BokehBackgroundView extends View {
     public static final int THEME_SPECTRUM = 0;
     public static final int THEME_CHARCOAL = 1;
     public static final int THEME_EMERALD  = 2;
 
-    private static final class Orb {
-        final float xNorm, yNorm, radiusNorm, depth;
-        final int coreColor, rimColor;
-        final boolean hasRing;
-        Bitmap cachedSprite;
-        int cachedSize;
-        int cachedTheme = -1;
+    // Soft creamy bokeh discs (x in 0..1 across panning width, y in 0..1, radius, inner/outer ARGB)
+    private static final float[][] DISCS = {
+        { 0.14f, 0.25f, 0.24f, 0x3660A8FF, 0x0060A8FF },
+        { 0.30f, 0.42f, 0.18f, 0x2E70E8C8, 0x0070E8C8 },
+        { 0.48f, 0.22f, 0.22f, 0x38D0F070, 0x00D0F070 },
+        { 0.72f, 0.30f, 0.24f, 0x3CFF9C48, 0x00FF9C48 },
+        { 0.64f, 0.60f, 0.19f, 0x42FFA870, 0x00FFA870 },
+        { 0.56f, 0.56f, 0.13f, 0x38FFFFFF, 0x00FFFFFF },
+        { 0.34f, 0.62f, 0.17f, 0x3460D4FF, 0x0060D4FF },
+        { 0.80f, 0.68f, 0.22f, 0x40FF8038, 0x00FF8038 },
+        { 0.20f, 0.76f, 0.14f, 0x309890FF, 0x009890FF },
+        { 0.46f, 0.74f, 0.15f, 0x34FF78D0, 0x00FF78D0 },
+        { 0.68f, 0.78f, 0.12f, 0x36FFE890, 0x00FFE890 },
+        { 0.24f, 0.48f, 0.08f, 0x30FFFFFF, 0x00FFFFFF },
+    };
 
-        Orb(float x, float y, float r, float d, int core, int rim, boolean ring) {
-            xNorm = x; yNorm = y; radiusNorm = r; depth = d;
-            coreColor = core; rimColor = rim; hasRing = ring;
-        }
-    }
-
-    private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-    private Bitmap mBgBitmap;
-    private int mWidth, mHeight;
+    private Bitmap mPanBmp;
+    private int mWidth, mHeight, mPanSlack;
     private int mTheme = THEME_SPECTRUM;
     private float mParallax = 0.5f;
-
-    private static final Orb[] ORBS = {
-        new Orb(0.14f, 0.24f, 0.26f, 0.25f, 0x3858A8FF, 0x1658A8FF, false),
-        new Orb(0.32f, 0.38f, 0.20f, 0.45f, 0x3448E8B0, 0x2088FFD0, true),
-        new Orb(0.56f, 0.22f, 0.25f, 0.35f, 0x3CFFE048, 0x1CFFE048, true),
-        new Orb(0.84f, 0.34f, 0.28f, 0.28f, 0x40FF7828, 0x18FF8830, false),
-        new Orb(0.76f, 0.56f, 0.21f, 0.55f, 0x38FFA830, 0x24FFD060, true),
-        new Orb(0.46f, 0.55f, 0.16f, 0.65f, 0x34A0F848, 0x22C8FF70, true),
-        new Orb(0.18f, 0.60f, 0.19f, 0.50f, 0x3440C4FF, 0x2080E0FF, true),
-        new Orb(0.64f, 0.72f, 0.24f, 0.30f, 0x30C848FF, 0x14E080FF, false),
-        new Orb(0.35f, 0.78f, 0.14f, 0.72f, 0x30FFFFFF, 0x24FFFFFF, true),
-        new Orb(0.88f, 0.76f, 0.15f, 0.68f, 0x2EFFE880, 0x20FFF0A0, true),
-        new Orb(0.24f, 0.48f, 0.08f, 0.85f, 0x3CFFFFFF, 0x30FFFFFF, true),
-        new Orb(0.68f, 0.44f, 0.07f, 0.90f, 0x3CFFEA98, 0x2CFFF4B8, true),
-    };
+    private final Rect mSrc = new Rect();
+    private final Rect mDst = new Rect();
 
     public BokehBackgroundView(Context context) {
         super(context);
@@ -61,7 +50,7 @@ public final class BokehBackgroundView extends View {
     public void setTheme(int theme) {
         if (mTheme != theme) {
             mTheme = theme;
-            if (mBgBitmap != null) { mBgBitmap.recycle(); mBgBitmap = null; }
+            if (mPanBmp != null) { mPanBmp.recycle(); mPanBmp = null; }
             invalidate();
         }
     }
@@ -75,90 +64,65 @@ public final class BokehBackgroundView extends View {
         invalidate();
     }
 
-    private void ensureCachedBackground(int w, int h) {
-        if (mBgBitmap != null && !mBgBitmap.isRecycled() && w == mWidth && h == mHeight) return;
-        if (mBgBitmap != null) mBgBitmap.recycle();
+    private void ensurePanBitmap(int w, int h) {
+        if (mPanBmp != null && !mPanBmp.isRecycled() && w == mWidth && h == mHeight) return;
+        if (mPanBmp != null) mPanBmp.recycle();
         mWidth = w;
         mHeight = h;
+        mPanSlack = Math.max(48, Math.round(w * 0.28f));
+        int pw = w + mPanSlack;
 
-        mBgBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(mBgBitmap);
+        // Opaque RGB_565 panning strip: ~390 KB instead of multi-MB ARGB sprites
+        mPanBmp = Bitmap.createBitmap(pw, h, Bitmap.Config.RGB_565);
+        Canvas c = new Canvas(mPanBmp);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setColor(0xFFFFFFFF);
 
         if (mTheme == THEME_CHARCOAL) {
-            p.setShader(new LinearGradient(0, 0, w, h,
-                new int[] { 0xFF151922, 0xFF222A36, 0xFF16242C, 0xFF0C0F14 },
-                new float[] { 0f, 0.38f, 0.72f, 1f },
-                Shader.TileMode.CLAMP));
+            p.setShader(new LinearGradient(0, 0, pw, h,
+                new int[] { 0xFF131720, 0xFF202836, 0xFF15222C, 0xFF0A0D12 },
+                new float[] { 0f, 0.38f, 0.72f, 1f }, Shader.TileMode.CLAMP));
         } else if (mTheme == THEME_EMERALD) {
-            p.setShader(new LinearGradient(0, 0, w, h,
-                new int[] { 0xFF062C22, 0xFF0D6A46, 0xFF5FA820, 0xFF0A3224 },
-                new float[] { 0f, 0.35f, 0.72f, 1f },
-                Shader.TileMode.CLAMP));
+            p.setShader(new LinearGradient(0, 0, pw, h,
+                new int[] { 0xFF062A20, 0xFF0E6844, 0xFF5FA820, 0xFF082E22 },
+                new float[] { 0f, 0.35f, 0.72f, 1f }, Shader.TileMode.CLAMP));
         } else {
-            p.setShader(new LinearGradient(0, 0, w, h * 0.92f,
-                new int[] { 0xFF0A2EA4, 0xFF0D6E94, 0xFF20B860, 0xFFAEE020, 0xFFE86A14, 0xFF422898 },
-                new float[] { 0f, 0.22f, 0.44f, 0.64f, 0.84f, 1f },
-                Shader.TileMode.CLAMP));
+            // Exact HTC EVO 4G diagonal spectrum: cobalt left -> emerald top-mid -> amber-orange right -> deep royal bottom
+            p.setShader(new LinearGradient(0, 0, pw, h * 0.85f,
+                new int[] { 0xFF092298, 0xFF1048C8, 0xFF1C9E64, 0xFFAAD624, 0xFFE67618 },
+                new float[] { 0f, 0.24f, 0.48f, 0.72f, 1f }, Shader.TileMode.CLAMP));
         }
-        c.drawRect(0, 0, w, h, p);
-        p.setShader(null);
+        c.drawRect(0, 0, pw, h, p);
 
         if (mTheme == THEME_SPECTRUM) {
+            // Warm violet-magenta lower-mid bloom characteristic of the Sense live wallpaper
+            p.setShader(new RadialGradient(pw * 0.48f, h * 0.68f, pw * 0.45f,
+                0x68882CA8, 0x00882CA8, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, pw, h, p);
+        }
+
+        float minDim = Math.min(w, h);
+        for (int i = 0; i < DISCS.length; i++) {
+            float[] d = DISCS[i];
+            float cx = d[0] * pw;
+            float cy = d[1] * h;
+            float r = d[2] * minDim;
+            int inner = (int) d[3];
+            int outer = (int) d[4];
+            if (mTheme == THEME_CHARCOAL) {
+                inner = (inner & 0xFF000000) | 0x0088A4C0;
+                outer = (outer & 0xFF000000) | 0x0088A4C0;
+            } else if (mTheme == THEME_EMERALD) {
+                inner = (inner & 0xFF000000) | 0x0088F060;
+                outer = (outer & 0xFF000000) | 0x0088F060;
+            }
             p.setColor(0xFFFFFFFF);
-            p.setShader(new RadialGradient(w * 0.56f, h * 0.36f, w * 0.72f,
-                0x3CFFE060, 0x00FFE060, Shader.TileMode.CLAMP));
-            c.drawRect(0, 0, w, h, p);
-            p.setShader(null);
+            p.setShader(new RadialGradient(cx, cy, r,
+                new int[] { inner, inner, outer },
+                new float[] { 0f, 0.72f, 1f }, Shader.TileMode.CLAMP));
+            c.drawCircle(cx, cy, r, p);
         }
-    }
-
-    private Bitmap ensureOrbSprite(Orb o, int rPx) {
-        int dia = Math.max(16, rPx * 2);
-        if (o.cachedSprite != null && !o.cachedSprite.isRecycled()
-                && o.cachedSize == dia && o.cachedTheme == mTheme) {
-            return o.cachedSprite;
-        }
-        if (o.cachedSprite != null) o.cachedSprite.recycle();
-
-        Bitmap bmp = Bitmap.createBitmap(dia, dia, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(bmp);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        float half = dia * 0.5f;
-        float r = half - 1f;
-
-        int core = o.coreColor;
-        int rim = o.rimColor;
-        if (mTheme == THEME_CHARCOAL) {
-            core = (core & 0xFF000000) | 0x0088A4C0;
-            rim  = (rim  & 0xFF000000) | 0x00B0C8E0;
-        } else if (mTheme == THEME_EMERALD) {
-            core = (core & 0xFF000000) | 0x007FE058;
-            rim  = (rim  & 0xFF000000) | 0x00B8FF90;
-        }
-
-        p.setColor(0xFFFFFFFF);
-        if (o.hasRing) {
-            p.setShader(new RadialGradient(half, half, r,
-                new int[] { core, rim, 0x00FFFFFF },
-                new float[] { 0f, 0.80f, 1f }, Shader.TileMode.CLAMP));
-            c.drawCircle(half, half, r, p);
-            p.setShader(null);
-
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(Math.max(1f, r * 0.045f));
-            p.setColor((rim & 0x00FFFFFF) | 0x3C000000);
-            c.drawCircle(half, half, r * 0.82f, p);
-        } else {
-            p.setShader(new RadialGradient(half, half, r, core, 0x00FFFFFF, Shader.TileMode.CLAMP));
-            c.drawCircle(half, half, r, p);
-        }
-
-        o.cachedSprite = bmp;
-        o.cachedSize = dia;
-        o.cachedTheme = mTheme;
-        return bmp;
+        p.setShader(null);
     }
 
     @Override
@@ -167,21 +131,10 @@ public final class BokehBackgroundView extends View {
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
 
-        ensureCachedBackground(w, h);
-        mPaint.setShader(null);
-        mPaint.setColor(0xFFFFFFFF);
-        canvas.drawBitmap(mBgBitmap, 0f, 0f, mPaint);
-
-        float minDim = Math.min(w, h);
-        float shift = (mParallax - 0.5f) * w * 0.30f;
-
-        for (int i = 0; i < ORBS.length; i++) {
-            Orb o = ORBS[i];
-            int rPx = Math.round(o.radiusNorm * minDim);
-            Bitmap sp = ensureOrbSprite(o, rPx);
-            float cx = o.xNorm * w - shift * o.depth;
-            float cy = o.yNorm * h;
-            canvas.drawBitmap(sp, cx - sp.getWidth() * 0.5f, cy - sp.getHeight() * 0.5f, mPaint);
-        }
+        ensurePanBitmap(w, h);
+        int xOff = Math.round(mParallax * mPanSlack);
+        mSrc.set(xOff, 0, xOff + w, h);
+        mDst.set(0, 0, w, h);
+        canvas.drawBitmap(mPanBmp, mSrc, mDst, null);
     }
 }
