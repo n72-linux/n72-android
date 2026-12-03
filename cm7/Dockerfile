@@ -58,7 +58,9 @@ RUN ln -sf /usr/bin/gcc-4.4 /usr/bin/gcc \
     && ln -sf /usr/lib/jvm/java-6-openjdk-amd64/bin/jar /usr/bin/jar \
     && ln -sf /usr/lib/jvm/java-6-openjdk-amd64/bin/javadoc /usr/bin/javadoc \
     && ([ -e /usr/include/asm ] || ln -s /usr/include/x86_64-linux-gnu/asm /usr/include/asm) \
-    && printf '#include <errno.h>\n' | gcc -m32 -x c -c - -o /dev/null \
+    && ([ -e /usr/include/zconf.h ] || ln -s /usr/include/x86_64-linux-gnu/zconf.h /usr/include/zconf.h) \
+    && printf '#include <errno.h>\n#include <zlib.h>\n' | gcc -m32 -x c -c - -o /dev/null \
+    && printf '#include <zlib.h>\nint main(void){return zlibVersion()==0;}\n' | gcc -m32 -x c - -lz -o /tmp/zlib32-test && rm -f /tmp/zlib32-test \
     && printf '#include <iostream>\n#include <errno.h>\n' | g++ -m32 -x c++ -c - -o /dev/null
 
 ENV JAVA_HOME=/usr/lib/jvm/java-6-openjdk-amd64
