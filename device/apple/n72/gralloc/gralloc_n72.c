@@ -161,7 +161,7 @@ static int n72_fb_post(struct framebuffer_device_t *dev, buffer_handle_t buffer)
 	if (!hnd || hnd->magic != N72_GRALLOC_MAGIC)
 		return -EINVAL;
 
-	if (!(hnd->flags & N72_BUF_FLAG_FB) || !hnd->cpu_base) {
+	if ((hnd->flags & N72_BUF_FLAG_ASHMEM) || !(hnd->flags & N72_BUF_FLAG_FB) || !hnd->cpu_base) {
 		void *src = hnd->cpu_base;
 		int unmap_src = 0;
 		if (!src && hnd->fd >= 0) {

@@ -65,6 +65,9 @@ cmd_start() {
 	mount_if_needed "$ANDROID_ROOT/cache" -t tmpfs -o size=16m tmpfs
 
 	# Minimal Android /dev + /sys
+	mkdir -p /dev/graphics
+	[ -e /dev/graphics/fb0 ] || ln -sf /dev/fb0 /dev/graphics/fb0
+	chmod 0666 /dev/binder /dev/ashmem /dev/alarm /dev/log/* /dev/fb0 2>/dev/null || true
 	mount_if_needed "$ANDROID_ROOT/dev" --rbind /dev
 	mkdir -p "$ANDROID_ROOT/dev/pts"
 	mount_if_needed "$ANDROID_ROOT/dev/pts" -t devpts devpts
@@ -87,8 +90,9 @@ cmd_start() {
 	fi
 
 	# Launch Android /init in an isolated PID/UTS/IPC/mount namespace
-	unshare --pid --uts --ipc --fork --mount-proc \
-		chroot "$ANDROID_ROOT" /init </dev/null >/var/log/n72-android-init.log 2>&1 &
+	unshare -p -u -i -m -f \
+		sh -c 'mount -t proc proc "$1/proc" && exec chroot "$1" /init' _ "$ANDROID_ROOT" \
+		</dev/null >/var/log/n72-android-init.log 2>&1 &
 	echo $! > "$RUN_DIR/init.pid"
 	echo "Started Android (init pid $(cat "$RUN_DIR/init.pid"))"
 }
