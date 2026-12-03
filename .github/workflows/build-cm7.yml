@@ -74,6 +74,10 @@ jobs:
             cp -a "$GITHUB_WORKSPACE/sense35/$app/res" "$CM7_DIR/device/apple/n72/apps/$app/res"
           done
 
+          # Avoid enumerating ~60 uncloned phone devices in vendor/cyanogen
+          rm -f "$CM7_DIR/vendor/cyanogen/products/AndroidProducts.mk" \
+                "$CM7_DIR/vendor/cyanogen/vendorsetup.sh"
+
       - name: Build CM7.2 systemimage & ramdisk for n72
         run: |
           CM7_DIR="$RUNNER_TEMP/cm7"
