@@ -38,6 +38,8 @@ on init
     chmod 0666 /dev/alarm
     chmod 0666 /dev/fb0
     chmod 0666 /dev/graphics/fb0
+    chmod 0666 /dev/dri/card0
+    chmod 0666 /dev/dri/renderD128
     chmod 0666 /sys/power/wake_lock
     chmod 0666 /sys/power/wake_unlock
     chmod 0666 /dev/log/main
@@ -81,6 +83,8 @@ on boot
     chmod 0666 /dev/alarm
     chmod 0666 /dev/fb0
     chmod 0666 /dev/graphics/fb0
+    chmod 0666 /dev/dri/card0
+    chmod 0666 /dev/dri/renderD128
     chmod 0666 /sys/power/wake_lock
     chmod 0666 /sys/power/wake_unlock
 

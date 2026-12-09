@@ -9,7 +9,7 @@ mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
 mkdir -p /dev/pts /dev/graphics /mnt/data /newroot
 mount -t devpts devpts /dev/pts 2>/dev/null || true
 [ -e /dev/graphics/fb0 ] || ln -sf /dev/fb0 /dev/graphics/fb0
-chmod 0666 /dev/binder /dev/ashmem /dev/alarm /dev/fb0 /dev/log/* 2>/dev/null || true
+chmod 0666 /dev/binder /dev/ashmem /dev/alarm /dev/fb0 /dev/log/* /dev/dri/card0 /dev/dri/renderD128 2>/dev/null || true
 chmod 0666 /sys/power/wake_lock /sys/power/wake_unlock 2>/dev/null || true
 echo on > /dev/.power_state 2>/dev/null && chmod 0666 /dev/.power_state
 mount --bind /dev/.power_state /sys/power/state 2>/dev/null || true

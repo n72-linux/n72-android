@@ -26,6 +26,7 @@ PRODUCT_PACKAGES += \
     ThemeChooser \
     ThemeManager \
     gralloc.n72 \
+    libGLES_n72 \
     alsa_amixer \
     alsa_aplay \
     SenseRosie \
