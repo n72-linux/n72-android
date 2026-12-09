@@ -6,6 +6,8 @@
 #ifndef N72_ANDROID_COMPAT_H
 #define N72_ANDROID_COMPAT_H
 
+#if !defined(__ASSEMBLER__) && !defined(__ASSEMBLY__)
+
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -57,5 +59,7 @@ void *n72_tls_ensure_null(void);
 #define gl_cur_int    (*(struct gl_context **)&n72_tls_get()->f_gl_cur_int)
 #define tls_null_ctx  (*(struct gl_context *)n72_tls_ensure_null())
 #define tls_null_init (n72_tls_get()->f_tls_null_init)
+
+#endif /* !__ASSEMBLER__ && !__ASSEMBLY__ */
 
 #endif /* N72_ANDROID_COMPAT_H */
