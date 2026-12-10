@@ -1,6 +1,9 @@
 name: Build CM7.2 + Minimal Sense 3.5 (n72)
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       build_variant:
