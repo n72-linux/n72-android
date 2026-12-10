@@ -385,7 +385,8 @@ private:
     void drawTextCore(const void* text, size_t byteLength,
                       SkScalar x, SkScalar y, const SkPoint* pos,
                       const SkScalar* xpos, SkScalar constY,
-                      int textKind, const SkPaint& paint);
+                      int textKind, const SkPaint& paint,
+                      bool inLooper = false);
 
     enum FallbackKind {
         FB_PAINT = 1,
@@ -1980,10 +1981,28 @@ void N72HwuiCanvas::drawSprite(const SkBitmap& bitmap, int left, int top,
     drawBitmapQuad(bitmap, NULL, dst, id, paint);
 }
 
+struct N72LazyGlyphCache {
+    const SkPaint& fPaint;
+    SkGlyphCache* fCache;
+    N72LazyGlyphCache(const SkPaint& paint) : fPaint(paint), fCache(NULL) {}
+    ~N72LazyGlyphCache() {
+        if (fCache) {
+            SkGlyphCache::AttachCache(fCache);
+        }
+    }
+    SkGlyphCache* get() {
+        if (!fCache) {
+            fCache = fPaint.detachCache(NULL);
+        }
+        return fCache;
+    }
+};
+
 void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
                                  SkScalar x, SkScalar y, const SkPoint* pos,
                                  const SkScalar* xpos, SkScalar constY,
-                                 int textKind, const SkPaint& paint)
+                                 int textKind, const SkPaint& paint,
+                                 bool inLooper)
 {
     if (!text || byteLength == 0) {
         return;
@@ -1996,7 +2015,7 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
     if (!map_xfermode(&paint, &bsrc, &bdst, &skip) ||
         paint.getStyle() != SkPaint::kFill_Style ||
         paint.getShader() || paint.getColorFilter() ||
-        paint.getMaskFilter() || paint.getPathEffect() ||
+        (!inLooper && paint.getMaskFilter()) || paint.getPathEffect() ||
         textPx <= 0.0f || textPx > 96.0f ||
         SkScalarToFloat(paint.getTextScaleX()) <= 0.0f) {
         SkRect textBounds;
@@ -2060,13 +2079,6 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
         paint.textToGlyphs(text, byteLength, glyphs);
     }
 
-    SkAutoGlyphCache ac(paint, NULL);
-    SkGlyphCache* gc = ac.getCache();
-    if (!gc) {
-        if (glyphs != stackGlyphs) free(glyphs);
-        return;
-    }
-
     const SkRegion& clip = this->getTotalClip();
     if (clip.isEmpty()) {
         if (glyphs != stackGlyphs) free(glyphs);
@@ -2083,6 +2095,7 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
             return;
         }
     }
+    N72LazyGlyphCache lazyGc(paint);
     N72GlyphKeyHeader glyphHdr;
     N72GlyphAtlas::makeKeyHeader(paint, &glyphHdr);
 
@@ -2092,9 +2105,20 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
     if (textKind == 0 && paint.getTextAlign() != SkPaint::kLeft_Align) {
         float advX = 0.0f, advY = 0.0f;
         for (int i = 0; i < count; i++) {
-            const SkGlyph& gm = gc->getGlyphIDMetrics(glyphs[i]);
-            advX += SkFixedToFloat(gm.fAdvanceX);
-            advY += SkFixedToFloat(gm.fAdvanceY);
+            const N72GlyphEntry* ent = mGlyphAtlas.lookupFast(glyphHdr, glyphs[i]);
+            if (!ent) {
+                SkGlyphCache* gc = lazyGc.get();
+                if (!gc) {
+                    if (glyphs != stackGlyphs) free(glyphs);
+                    return;
+                }
+                ent = mGlyphAtlas.lookupOrUploadFast(glyphHdr, gc, glyphs[i],
+                                                     beforeAtlasResetCb, this);
+            }
+            if (ent) {
+                advX += ent->advanceX;
+                advY += ent->advanceY;
+            }
         }
         float factor = (paint.getTextAlign() == SkPaint::kCenter_Align) ? 0.5f : 1.0f;
         fx -= advX * factor;
@@ -2111,8 +2135,17 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
 
     for (int i = 0; i < count; i++) {
         uint16_t gid = glyphs[i];
-        float gxOrigin, gyOrigin;
+        const N72GlyphEntry* ent = mGlyphAtlas.lookupFast(glyphHdr, gid);
+        if (!ent) {
+            SkGlyphCache* gc = lazyGc.get();
+            if (!gc) {
+                break;
+            }
+            ent = mGlyphAtlas.lookupOrUploadFast(glyphHdr, gc, gid,
+                                                 beforeAtlasResetCb, this);
+        }
 
+        float gxOrigin, gyOrigin;
         if (textKind == 1) {
             gxOrigin = SkScalarToFloat(pos[i].fX);
             gyOrigin = SkScalarToFloat(pos[i].fY);
@@ -2122,13 +2155,12 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
         } else {
             gxOrigin = fx;
             gyOrigin = fy;
-            const SkGlyph& gm = gc->getGlyphIDMetrics(gid);
-            fx += SkFixedToFloat(gm.fAdvanceX);
-            fy += SkFixedToFloat(gm.fAdvanceY);
+            if (ent) {
+                fx += ent->advanceX;
+                fy += ent->advanceY;
+            }
         }
 
-        const N72GlyphEntry* ent = mGlyphAtlas.lookupOrUploadFast(glyphHdr, gc, gid,
-                                                                beforeAtlasResetCb, this);
         if (!ent || ent->empty) {
             continue;
         }
@@ -2202,7 +2234,7 @@ void N72HwuiCanvas::drawText(const void* text, size_t byteLength, SkScalar x,
         tmp.setLooper(NULL);
         looper->init(this, &tmp);
         while (looper->next()) {
-            drawTextCore(text, byteLength, x, y, NULL, NULL, 0, 0, tmp);
+            drawTextCore(text, byteLength, x, y, NULL, NULL, 0, 0, tmp, true);
         }
         looper->restore();
         return;
@@ -2222,7 +2254,7 @@ void N72HwuiCanvas::drawPosText(const void* text, size_t byteLength,
         tmp.setLooper(NULL);
         looper->init(this, &tmp);
         while (looper->next()) {
-            drawTextCore(text, byteLength, 0, 0, pos, NULL, 0, 1, tmp);
+            drawTextCore(text, byteLength, 0, 0, pos, NULL, 0, 1, tmp, true);
         }
         looper->restore();
         return;
@@ -2243,7 +2275,7 @@ void N72HwuiCanvas::drawPosTextH(const void* text, size_t byteLength,
         tmp.setLooper(NULL);
         looper->init(this, &tmp);
         while (looper->next()) {
-            drawTextCore(text, byteLength, 0, 0, NULL, xpos, constY, 2, tmp);
+            drawTextCore(text, byteLength, 0, 0, NULL, xpos, constY, 2, tmp, true);
         }
         looper->restore();
         return;

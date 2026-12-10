@@ -120,6 +120,33 @@ void N72GlyphAtlas::makeKeyHeader(const SkPaint& paint, N72GlyphKeyHeader* out)
     out->baseHash = h;
 }
 
+const N72GlyphEntry* N72GlyphAtlas::lookupFast(const N72GlyphKeyHeader& hdr,
+                                               uint16_t glyphId)
+{
+    if (mTex == 0) {
+        return NULL;
+    }
+
+    uint32_t slot = ((hdr.baseHash ^ ((uint32_t)hdr.flags << 16 | glyphId)) * 16777619u) & (HASH_CAP - 1);
+    for (uint32_t probe = 0; probe < HASH_CAP; probe++) {
+        const N72GlyphEntry& e = mEntries[slot];
+        if (!e.occupied) {
+            return NULL;
+        }
+        if (e.fontId == hdr.fontId &&
+            e.sizeBits == hdr.sizeBits &&
+            e.scaleBits == hdr.scaleBits &&
+            e.skewBits == hdr.skewBits &&
+            e.flags == hdr.flags &&
+            e.glyphId == glyphId) {
+            mHits++;
+            return &e;
+        }
+        slot = (slot + 1) & (HASH_CAP - 1);
+    }
+    return NULL;
+}
+
 const N72GlyphEntry* N72GlyphAtlas::lookupOrUploadFast(const N72GlyphKeyHeader& hdr,
                                                        SkGlyphCache* cache,
                                                        uint16_t glyphId,
@@ -175,9 +202,13 @@ const N72GlyphEntry* N72GlyphAtlas::lookupOrUploadFast(const N72GlyphKeyHeader& 
     }
 
     const SkGlyph& glyph = cache->getGlyphIDMetrics(glyphId);
+    float advX = SkFixedToFloat(glyph.fAdvanceX);
+    float advY = SkFixedToFloat(glyph.fAdvanceY);
     if (glyph.fWidth == 0 || glyph.fHeight == 0) {
         N72GlyphEntry& dst = mEntries[freeSlot];
         dst = key;
+        dst.advanceX = advX;
+        dst.advanceY = advY;
         dst.empty = 1;
         dst.occupied = 1;
         return &dst;
@@ -187,6 +218,8 @@ const N72GlyphEntry* N72GlyphAtlas::lookupOrUploadFast(const N72GlyphKeyHeader& 
     if (!img) {
         N72GlyphEntry& dst = mEntries[freeSlot];
         dst = key;
+        dst.advanceX = advX;
+        dst.advanceY = advY;
         dst.empty = 1;
         dst.occupied = 1;
         return &dst;
@@ -251,6 +284,8 @@ const N72GlyphEntry* N72GlyphAtlas::lookupOrUploadFast(const N72GlyphKeyHeader& 
     dst.top = glyph.fTop;
     dst.width = (uint16_t)gw;
     dst.height = (uint16_t)gh;
+    dst.advanceX = advX;
+    dst.advanceY = advY;
     dst.u0 = (float)ax / (float)ATLAS_W;
     dst.v0 = (float)ay / (float)ATLAS_H;
     dst.u1 = (float)(ax + gw) / (float)ATLAS_W;

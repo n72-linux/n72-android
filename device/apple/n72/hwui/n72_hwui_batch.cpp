@@ -1,9 +1,27 @@
 /* SPDX-License-Identifier: MIT */
 #include "n72_hwui_batch.h"
 
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+enum { MAX_INDEXED_QUADS = 1024 };
+static uint16_t sQuadIndices[MAX_INDEXED_QUADS * 6];
+static pthread_once_t sQuadIndicesOnce = PTHREAD_ONCE_INIT;
+
+static void init_quad_indices(void)
+{
+    for (uint32_t q = 0; q < MAX_INDEXED_QUADS; q++) {
+        uint16_t base = (uint16_t)(q * 4u);
+        sQuadIndices[q * 6 + 0] = base + 0;
+        sQuadIndices[q * 6 + 1] = base + 1;
+        sQuadIndices[q * 6 + 2] = base + 2;
+        sQuadIndices[q * 6 + 3] = base + 0;
+        sQuadIndices[q * 6 + 4] = base + 2;
+        sQuadIndices[q * 6 + 5] = base + 3;
+    }
+}
 
 #ifndef N72_HWUI_HOST_TEST
 #include <cutils/log.h>
@@ -87,7 +105,8 @@ void N72Batcher::beginFrame(int vw, int vh, int ox, int oy)
 }
 
 N72DrawBucket* N72Batcher::getBucket(GLuint tex, GLenum src, GLenum dst,
-                                     int sx, int sy, int sw, int sh)
+                                     int sx, int sy, int sw, int sh,
+                                     bool indexedQuads)
 {
     if (mBucketCount > 0) {
         N72DrawBucket* prev = &mBuckets[mBucketCount - 1];
@@ -98,6 +117,7 @@ N72DrawBucket* N72Batcher::getBucket(GLuint tex, GLenum src, GLenum dst,
             prev->sy == sy &&
             prev->sw == sw &&
             prev->sh == sh &&
+            prev->indexedQuads == indexedQuads &&
             prev->firstVertex + prev->vertexCount == mVertexCount) {
             return prev;
         }
@@ -116,6 +136,7 @@ N72DrawBucket* N72Batcher::getBucket(GLuint tex, GLenum src, GLenum dst,
     b->sh = sh;
     b->firstVertex = mVertexCount;
     b->vertexCount = 0;
+    b->indexedQuads = indexedQuads;
     return b;
 }
 
@@ -126,30 +147,28 @@ bool N72Batcher::addQuad(GLuint tex, GLenum src, GLenum dst,
     if (sw <= 0 || sh <= 0) {
         return true;
     }
-    if (!ensureCapacity(6, 1)) {
+    if (!ensureCapacity(4, 1)) {
         return false;
     }
-    N72DrawBucket* b = getBucket(tex, src, dst, sx, sy, sw, sh);
+    N72DrawBucket* b = getBucket(tex, src, dst, sx, sy, sw, sh, true);
     if (!b) {
         return false;
     }
 
     N72Vertex* v = &mVertices[mVertexCount];
-    static const int kTriIdx[6] = { 0, 1, 2, 0, 2, 3 };
-    for (int i = 0; i < 6; i++) {
-        int idx = kTriIdx[i];
-        v[i].x = xy[idx * 2];
-        v[i].y = xy[idx * 2 + 1];
-        v[i].u = uv ? uv[idx * 2] : 0.0f;
-        v[i].v = uv ? uv[idx * 2 + 1] : 0.0f;
+    for (int i = 0; i < 4; i++) {
+        v[i].x = xy[i * 2];
+        v[i].y = xy[i * 2 + 1];
+        v[i].u = uv ? uv[i * 2] : 0.0f;
+        v[i].v = uv ? uv[i * 2 + 1] : 0.0f;
         v[i].r = rgba[0];
         v[i].g = rgba[1];
         v[i].b = rgba[2];
         v[i].a = rgba[3];
     }
 
-    mVertexCount += 6;
-    b->vertexCount += 6;
+    mVertexCount += 4;
+    b->vertexCount += 4;
     return true;
 }
 
@@ -160,30 +179,28 @@ bool N72Batcher::addQuadColors(GLuint tex, GLenum src, GLenum dst,
     if (sw <= 0 || sh <= 0) {
         return true;
     }
-    if (!ensureCapacity(6, 1)) {
+    if (!ensureCapacity(4, 1)) {
         return false;
     }
-    N72DrawBucket* b = getBucket(tex, src, dst, sx, sy, sw, sh);
+    N72DrawBucket* b = getBucket(tex, src, dst, sx, sy, sw, sh, true);
     if (!b) {
         return false;
     }
 
     N72Vertex* v = &mVertices[mVertexCount];
-    static const int kTriIdx[6] = { 0, 1, 2, 0, 2, 3 };
-    for (int i = 0; i < 6; i++) {
-        int idx = kTriIdx[i];
-        v[i].x = xy[idx * 2];
-        v[i].y = xy[idx * 2 + 1];
-        v[i].u = uv ? uv[idx * 2] : 0.0f;
-        v[i].v = uv ? uv[idx * 2 + 1] : 0.0f;
-        v[i].r = rgba[idx * 4 + 0];
-        v[i].g = rgba[idx * 4 + 1];
-        v[i].b = rgba[idx * 4 + 2];
-        v[i].a = rgba[idx * 4 + 3];
+    for (int i = 0; i < 4; i++) {
+        v[i].x = xy[i * 2];
+        v[i].y = xy[i * 2 + 1];
+        v[i].u = uv ? uv[i * 2] : 0.0f;
+        v[i].v = uv ? uv[i * 2 + 1] : 0.0f;
+        v[i].r = rgba[i * 4 + 0];
+        v[i].g = rgba[i * 4 + 1];
+        v[i].b = rgba[i * 4 + 2];
+        v[i].a = rgba[i * 4 + 3];
     }
 
-    mVertexCount += 6;
-    b->vertexCount += 6;
+    mVertexCount += 4;
+    b->vertexCount += 4;
     return true;
 }
 
@@ -197,7 +214,7 @@ bool N72Batcher::addTriangles(GLuint tex, GLenum src, GLenum dst,
     if (!ensureCapacity(count, 1)) {
         return false;
     }
-    N72DrawBucket* b = getBucket(tex, src, dst, sx, sy, sw, sh);
+    N72DrawBucket* b = getBucket(tex, src, dst, sx, sy, sw, sh, false);
     if (!b) {
         return false;
     }
@@ -215,6 +232,8 @@ void N72Batcher::flush()
         mBucketCount = 0;
         return;
     }
+
+    pthread_once(&sQuadIndicesOnce, init_quad_indices);
 
     uint64_t t0 = n72_now_us();
 
@@ -239,12 +258,9 @@ void N72Batcher::flush()
     glEnableClientState(GL_COLOR_ARRAY);
     glDisableClientState(GL_NORMAL_ARRAY);
 
-    glVertexPointer(2, GL_FLOAT, sizeof(N72Vertex), &mVertices[0].x);
-    glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(N72Vertex), &mVertices[0].r);
-    glTexCoordPointer(2, GL_FLOAT, sizeof(N72Vertex), &mVertices[0].u);
-
     glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
 
+    const N72Vertex* curVtxBase = NULL;
     GLuint curTex = (GLuint)-1;
     int texEnabled = -1;
     int blendEnabled = -1;
@@ -253,7 +269,7 @@ void N72Batcher::flush()
     GLenum curDst = 0;
     int curSx = -1, curSy = -1, curSw = -1, curSh = -1;
 
-    uint32_t emittedVerts = 0;
+    uint32_t emittedQuads = 0;
     for (uint32_t i = 0; i < mBucketCount; i++) {
         const N72DrawBucket& b = mBuckets[i];
         if (b.vertexCount == 0) {
@@ -320,8 +336,36 @@ void N72Batcher::flush()
             }
         }
 
-        glDrawArrays(GL_TRIANGLES, (GLint)b.firstVertex, (GLsizei)b.vertexCount);
-        emittedVerts += b.vertexCount;
+        if (b.indexedQuads) {
+            uint32_t totalQuads = b.vertexCount / 4;
+            uint32_t qOff = 0;
+            while (qOff < totalQuads) {
+                uint32_t chunk = totalQuads - qOff;
+                if (chunk > MAX_INDEXED_QUADS) {
+                    chunk = MAX_INDEXED_QUADS;
+                }
+                const N72Vertex* base = &mVertices[b.firstVertex + qOff * 4];
+                if (base != curVtxBase) {
+                    glVertexPointer(2, GL_FLOAT, sizeof(N72Vertex), &base->x);
+                    glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(N72Vertex), &base->r);
+                    glTexCoordPointer(2, GL_FLOAT, sizeof(N72Vertex), &base->u);
+                    curVtxBase = base;
+                }
+                glDrawElements(GL_TRIANGLES, (GLsizei)(chunk * 6), GL_UNSIGNED_SHORT, sQuadIndices);
+                qOff += chunk;
+            }
+            emittedQuads += totalQuads;
+        } else {
+            const N72Vertex* base = &mVertices[0];
+            if (base != curVtxBase) {
+                glVertexPointer(2, GL_FLOAT, sizeof(N72Vertex), &base->x);
+                glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(N72Vertex), &base->r);
+                glTexCoordPointer(2, GL_FLOAT, sizeof(N72Vertex), &base->u);
+                curVtxBase = base;
+            }
+            glDrawArrays(GL_TRIANGLES, (GLint)b.firstVertex, (GLsizei)b.vertexCount);
+            emittedQuads += b.vertexCount / 6;
+        }
     }
 
     if (scissorEnabled == 1) {
@@ -337,10 +381,10 @@ void N72Batcher::flush()
     uint32_t dt = (uint32_t)(n72_now_us() - t0);
     mStats.frames++;
     mStats.lastDrawCalls = mBucketCount;
-    mStats.lastQuads = emittedVerts / 6;
+    mStats.lastQuads = emittedQuads;
     mStats.lastFlushUs = dt;
     mStats.totalDrawCalls += mBucketCount;
-    mStats.totalQuads += emittedVerts / 6;
+    mStats.totalQuads += emittedQuads;
     mStats.totalFlushUs += dt;
 
     if (mStats.frames == 1 || (mStats.frames % 120) == 0) {
@@ -350,7 +394,7 @@ void N72Batcher::flush()
     }
     if (mStats.frames == 1 || (mStats.frames % 120) == 0 || mStatsLog) {
         LOGI("n72-hwui flush: frame=%u calls=%u quads=%u flush=%uus (avg_calls=%u)",
-             mStats.frames, mBucketCount, emittedVerts / 6, dt,
+             mStats.frames, mBucketCount, emittedQuads, dt,
              mStats.totalDrawCalls / mStats.frames);
     }
 

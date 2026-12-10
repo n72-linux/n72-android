@@ -22,6 +22,8 @@ struct N72GlyphEntry {
     int16_t top;
     uint16_t width;
     uint16_t height;
+    float advanceX;
+    float advanceY;
     float u0, v0, u1, v1;
     uint8_t empty;
     uint8_t occupied;
@@ -48,6 +50,8 @@ public:
     ~N72GlyphAtlas();
 
     static void makeKeyHeader(const SkPaint& paint, N72GlyphKeyHeader* out);
+
+    const N72GlyphEntry* lookupFast(const N72GlyphKeyHeader& hdr, uint16_t glyphId);
 
     const N72GlyphEntry* lookupOrUploadFast(const N72GlyphKeyHeader& hdr,
                                             SkGlyphCache* cache,

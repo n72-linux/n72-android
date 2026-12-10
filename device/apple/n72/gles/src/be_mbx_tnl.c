@@ -396,6 +396,52 @@ static inline __attribute__((always_inline)) uint32_t *tl_vertex_u(uint32_t *w, 
 	return w;
 }
 
+static inline __attribute__((always_inline)) uint32_t *tl_vtx_a21(uint32_t *w, const struct tl_src *s, int ns, uint32_t e)
+{
+	const tl_u32 *a = (const tl_u32 *)(s[0].ptr + e * s[0].stride);
+	const tl_u32 *b = (const tl_u32 *)(s[1].ptr + e * s[1].stride);
+
+	(void)ns;
+	w[0] = 0;
+	w[1] = a[0]; w[2] = a[1];
+	w[3] = b[0];
+	return w + 4;
+}
+
+static inline __attribute__((always_inline)) uint32_t *tl_vtx_a21_c(uint32_t *w, const struct tl_src *s, int ns, uint32_t e)
+{
+	const tl_u32 *p = (const tl_u32 *)(s[0].ptr + e * s[0].stride);
+
+	(void)ns;
+	w[0] = 0;
+	w[1] = p[0]; w[2] = p[1]; w[3] = p[2];
+	return w + 4;
+}
+
+static inline __attribute__((always_inline)) uint32_t *tl_vtx_a212(uint32_t *w, const struct tl_src *s, int ns, uint32_t e)
+{
+	const tl_u32 *a = (const tl_u32 *)(s[0].ptr + e * s[0].stride);
+	const tl_u32 *b = (const tl_u32 *)(s[1].ptr + e * s[1].stride);
+	const tl_u32 *c = (const tl_u32 *)(s[2].ptr + e * s[2].stride);
+
+	(void)ns;
+	w[0] = 0;
+	w[1] = a[0]; w[2] = a[1];
+	w[3] = b[0];
+	w[4] = c[0]; w[5] = c[1];
+	return w + 6;
+}
+
+static inline __attribute__((always_inline)) uint32_t *tl_vtx_a212_c(uint32_t *w, const struct tl_src *s, int ns, uint32_t e)
+{
+	const tl_u32 *p = (const tl_u32 *)(s[0].ptr + e * s[0].stride);
+
+	(void)ns;
+	w[0] = 0;
+	w[1] = p[0]; w[2] = p[1]; w[3] = p[2]; w[4] = p[3]; w[5] = p[4];
+	return w + 6;
+}
+
 static inline __attribute__((always_inline)) uint32_t *tl_vtx_a31(uint32_t *w, const struct tl_src *s, int ns, uint32_t e)
 {
 	const tl_u32 *a = (const tl_u32 *)(s[0].ptr + e * s[0].stride);
@@ -597,6 +643,54 @@ static uint32_t *tl_emit_quad4(uint32_t *w, const struct tl_src *s, int ns, int 
 			}
 			return w;
 		}
+		if (aligned && s[0].words == 2 && s[1].words == 1) {
+			if (p1 == p0 + 8 && st1 == st0) {
+				for (k = 0; k < 4; k++) {
+					const tl_u32 *p = (const tl_u32 *)(p0 + idx[k] * st0);
+
+					w[0] = 0;
+					w[1] = p[0]; w[2] = p[1]; w[3] = p[2];
+					w += 4;
+				}
+			} else {
+				for (k = 0; k < 4; k++) {
+					const tl_u32 *a = (const tl_u32 *)(p0 + idx[k] * st0);
+					const tl_u32 *b = (const tl_u32 *)(p1 + idx[k] * st1);
+
+					w[0] = 0;
+					w[1] = a[0]; w[2] = a[1];
+					w[3] = b[0];
+					w += 4;
+				}
+			}
+			return w;
+		}
+	} else if (aligned && ns == 3 && s[0].words == 2 && s[1].words == 1 && s[2].words == 2) {
+		const uint8_t *p0 = s[0].ptr, *p1 = s[1].ptr, *p2 = s[2].ptr;
+		uint32_t st0 = s[0].stride, st1 = s[1].stride, st2 = s[2].stride;
+
+		if (p1 == p0 + 8 && p2 == p0 + 12 && st1 == st0 && st2 == st0) {
+			for (k = 0; k < 4; k++) {
+				const tl_u32 *p = (const tl_u32 *)(p0 + idx[k] * st0);
+
+				w[0] = 0;
+				w[1] = p[0]; w[2] = p[1]; w[3] = p[2]; w[4] = p[3]; w[5] = p[4];
+				w += 6;
+			}
+		} else {
+			for (k = 0; k < 4; k++) {
+				const tl_u32 *a = (const tl_u32 *)(p0 + idx[k] * st0);
+				const tl_u32 *b = (const tl_u32 *)(p1 + idx[k] * st1);
+				const tl_u32 *c = (const tl_u32 *)(p2 + idx[k] * st2);
+
+				w[0] = 0;
+				w[1] = a[0]; w[2] = a[1];
+				w[3] = b[0];
+				w[4] = c[0]; w[5] = c[1];
+				w += 6;
+			}
+		}
+		return w;
 	}
 	if (aligned) {
 		for (k = 0; k < 4; k++)
@@ -684,6 +778,10 @@ TL_STRIPS(tl_strips16_a31_t, uint16_t, tl_vtx_a31_t)
 TL_STRIPS(tl_strips16_a32, uint16_t, tl_vtx_a32)
 TL_STRIPS(tl_strips16_a331, uint16_t, tl_vtx_a331)
 TL_STRIPS(tl_strips16_a332, uint16_t, tl_vtx_a332)
+TL_STRIPS(tl_strips16_a21, uint16_t, tl_vtx_a21)
+TL_STRIPS(tl_strips16_a21_c, uint16_t, tl_vtx_a21_c)
+TL_STRIPS(tl_strips16_a212, uint16_t, tl_vtx_a212)
+TL_STRIPS(tl_strips16_a212_c, uint16_t, tl_vtx_a212_c)
 TL_STRIPS(tl_strips8_a, uint8_t, tl_vertex_a_call)
 TL_STRIPS(tl_strips16_u, uint16_t, tl_vertex_u_call)
 TL_STRIPS(tl_strips16_u64, uint16_t, tl_vtx_u64)
@@ -695,6 +793,17 @@ TL_STRIPS(tl_strips8_u, uint8_t, tl_vertex_u_call)
 
 static __attribute__((noinline)) uint32_t *tl_draw_strips16_a(uint32_t *w, const struct tl_src *s, int ns, const uint16_t *idx, int count)
 {
+	if (ns == 2 && s[0].words == 2 && s[1].words == 1) {
+		return (s[1].ptr == s[0].ptr + 8 && s[1].stride == s[0].stride)
+		       ? tl_strips16_a21_c(w, s, ns, idx, count)
+		       : tl_strips16_a21(w, s, ns, idx, count);
+	}
+	if (ns == 3 && s[0].words == 2 && s[1].words == 1 && s[2].words == 2) {
+		return (s[1].ptr == s[0].ptr + 8 && s[2].ptr == s[0].ptr + 12 &&
+			s[1].stride == s[0].stride && s[2].stride == s[0].stride)
+		       ? tl_strips16_a212_c(w, s, ns, idx, count)
+		       : tl_strips16_a212(w, s, ns, idx, count);
+	}
 	if (ns == 2 && s[0].words == 3) {
 		if (s[1].words == 1)
 			return (s[0].stride == 12 && s[1].stride == 4)
@@ -1677,7 +1786,18 @@ static uint32_t *tl_emit_idx16_a(uint32_t *w, const struct tl_src *s, int ns, in
 			return tl_idx16_iv312(w, &iv, ns, idx, n, strip_split);
 		if (ns == 3 && s[0].words == 3 && s[1].words == 3 && s[2].words == 2)
 			return tl_idx16_iv332(w, &iv, ns, idx, n, strip_split);
-		if (ns == 2 && s[0].words == 3) {
+		if (ns == 2 && s[0].words == 2 && s[1].words == 1) {
+		return (s[1].ptr == s[0].ptr + 8 && s[1].stride == s[0].stride)
+		       ? tl_strips16_a21_c(w, s, ns, idx, count)
+		       : tl_strips16_a21(w, s, ns, idx, count);
+	}
+	if (ns == 3 && s[0].words == 2 && s[1].words == 1 && s[2].words == 2) {
+		return (s[1].ptr == s[0].ptr + 8 && s[2].ptr == s[0].ptr + 12 &&
+			s[1].stride == s[0].stride && s[2].stride == s[0].stride)
+		       ? tl_strips16_a212_c(w, s, ns, idx, count)
+		       : tl_strips16_a212(w, s, ns, idx, count);
+	}
+	if (ns == 2 && s[0].words == 3) {
 			if (s[1].words == 2) return tl_idx16_iv32(w, &iv, ns, idx, n, strip_split);
 			if (s[1].words == 1) return tl_idx16_iv31(w, &iv, ns, idx, n, strip_split);
 		}
@@ -1690,6 +1810,17 @@ static uint32_t *tl_emit_idx16_a(uint32_t *w, const struct tl_src *s, int ns, in
 		return tl_idx16_a312(w, s, ns, idx, n, strip_split);
 	if (ns == 3 && s[0].words == 3 && s[1].words == 3 && s[2].words == 2)
 		return tl_idx16_a332(w, s, ns, idx, n, strip_split);
+	if (ns == 2 && s[0].words == 2 && s[1].words == 1) {
+		return (s[1].ptr == s[0].ptr + 8 && s[1].stride == s[0].stride)
+		       ? tl_strips16_a21_c(w, s, ns, idx, count)
+		       : tl_strips16_a21(w, s, ns, idx, count);
+	}
+	if (ns == 3 && s[0].words == 2 && s[1].words == 1 && s[2].words == 2) {
+		return (s[1].ptr == s[0].ptr + 8 && s[2].ptr == s[0].ptr + 12 &&
+			s[1].stride == s[0].stride && s[2].stride == s[0].stride)
+		       ? tl_strips16_a212_c(w, s, ns, idx, count)
+		       : tl_strips16_a212(w, s, ns, idx, count);
+	}
 	if (ns == 2 && s[0].words == 3) {
 		if (s[1].words == 2) return tl_idx16_a32(w, s, ns, idx, n, strip_split);
 		if (s[1].words == 1) return tl_idx16_a31(w, s, ns, idx, n, strip_split);

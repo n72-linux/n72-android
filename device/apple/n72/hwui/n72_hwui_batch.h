@@ -8,12 +8,12 @@
 struct N72Vertex {
     float x;
     float y;
-    float u;
-    float v;
     uint8_t r;
     uint8_t g;
     uint8_t b;
     uint8_t a;
+    float u;
+    float v;
 };
 
 struct N72DrawBucket {
@@ -26,6 +26,7 @@ struct N72DrawBucket {
     int sh;
     uint32_t firstVertex;
     uint32_t vertexCount;
+    bool indexedQuads;
 };
 
 struct N72BatchStats {
@@ -69,7 +70,8 @@ public:
 private:
     bool ensureCapacity(uint32_t addVerts, uint32_t addBuckets);
     N72DrawBucket* getBucket(GLuint tex, GLenum src, GLenum dst,
-                             int sx, int sy, int sw, int sh);
+                             int sx, int sy, int sw, int sh,
+                             bool indexedQuads);
 
     N72Vertex* mVertices;
     uint32_t mVertexCount;
