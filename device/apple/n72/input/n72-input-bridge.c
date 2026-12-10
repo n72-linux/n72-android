@@ -61,7 +61,40 @@ struct input_event {
 #include <linux/uinput.h>
 #include <poll.h>
 #include <signal.h>
+#include <sys/ioctl.h>
 #include <unistd.h>
+
+/* Android 2.3 Bionic headers predate MT Protocol B & input properties */
+#ifndef SYN_MT_REPORT
+#define SYN_MT_REPORT 2
+#endif
+#ifndef ABS_MT_SLOT
+#define ABS_MT_SLOT 0x2f
+#endif
+#ifndef ABS_MT_TOUCH_MAJOR
+#define ABS_MT_TOUCH_MAJOR 0x30
+#endif
+#ifndef ABS_MT_WIDTH_MAJOR
+#define ABS_MT_WIDTH_MAJOR 0x32
+#endif
+#ifndef ABS_MT_POSITION_X
+#define ABS_MT_POSITION_X 0x35
+#endif
+#ifndef ABS_MT_POSITION_Y
+#define ABS_MT_POSITION_Y 0x36
+#endif
+#ifndef ABS_MT_TRACKING_ID
+#define ABS_MT_TRACKING_ID 0x39
+#endif
+#ifndef BUS_VIRTUAL
+#define BUS_VIRTUAL 0x06
+#endif
+#ifndef INPUT_PROP_DIRECT
+#define INPUT_PROP_DIRECT 0x01
+#endif
+#ifndef UI_SET_PROPBIT
+#define UI_SET_PROPBIT _IOW(UINPUT_IOCTL_BASE, 110, int)
+#endif
 #endif
 
 #define MAX_MT_SLOTS		16
@@ -97,6 +130,7 @@ struct key_bridge_state {
 	int64_t release_deadline_ms;
 };
 
+#ifndef N72_INPUT_HOST_TEST
 static int64_t now_monotonic_ms(void)
 {
 	struct timespec ts;
@@ -104,6 +138,7 @@ static int64_t now_monotonic_ms(void)
 		return 0;
 	return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000LL);
 }
+#endif
 
 static void touch_bridge_init(struct touch_bridge_state *st)
 {
@@ -490,6 +525,13 @@ static int run_selftest(void)
 	    rb.evs[0].code != KEY_POWER || rb.evs[4].code != KEY_VOLUMEUP ||
 	    rb.evs[8].code != KEY_VOLUMEDOWN) {
 		fprintf(stderr, "FAIL[7]: Power/Volume passthrough mismatch (count=%d)\n", rb.count);
+		return 1;
+	}
+
+	/* Verify timeout helper returns bounded positive wait */
+	key_bridge_init(&kst);
+	if (key_bridge_next_timeout_ms(&kst, 1000) != 500) {
+		fprintf(stderr, "FAIL[8]: idle timeout mismatch\n");
 		return 1;
 	}
 

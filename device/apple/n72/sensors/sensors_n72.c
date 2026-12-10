@@ -21,7 +21,9 @@
 #include <hardware/sensors.h>
 
 #define ACCEL_HANDLE 1
+#ifndef GRAVITY_EARTH
 #define GRAVITY_EARTH 9.80665f
+#endif
 #define SYSFS_POSITION "/sys/devices/faux/lis3lv02d/position"
 #define SYSFS_RATE "/sys/devices/faux/lis3lv02d/rate"
 #define MIN_DELAY_MS 20
@@ -281,7 +283,7 @@ static int open_sensors(const struct hw_module_t *module,
     ctx->device.setDelay = sensor_set_delay;
     ctx->device.poll = sensor_poll;
 
-    *device = (struct hw_device_t *)&ctx->device;
+    *device = &ctx->device.common;
     LOGI("Opened ST LIS3LV02DL Accelerometer HAL (evdev_fd=%d)", ctx->evdev_fd);
     return 0;
 }

@@ -8,6 +8,6 @@ LOCAL_MODULE_PATH := $(TARGET_ROOT_OUT_SBIN)
 LOCAL_FORCE_STATIC_EXECUTABLE := true
 LOCAL_STATIC_LIBRARIES := libc
 LOCAL_ARM_MODE := arm
-LOCAL_CFLAGS := -Wall -Wextra -Wno-unused-parameter
+LOCAL_CFLAGS := -std=gnu99 -Wall -Wextra -Wno-unused-parameter
 LOCAL_SRC_FILES := n72-input-bridge.c
 include $(BUILD_EXECUTABLE)
