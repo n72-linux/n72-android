@@ -1137,7 +1137,7 @@ bool N72HwuiCanvas::tryDrawLinearGradientRect(float l, float t, float r, float b
     float gx1 = grad.x1, gy1 = grad.y1;
     SkMatrix lm;
     if (shader->getLocalMatrix(&lm)) {
-        if (lm.hasPerspective()) {
+        if (lm.getType() & SkMatrix::kPerspective_Mask) {
             return false;
         }
         SkPoint pts[2];
@@ -1735,7 +1735,7 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
             return;
         }
     }
-    N72GlyphAtlas::N72GlyphKeyHeader glyphHdr;
+    N72GlyphKeyHeader glyphHdr;
     N72GlyphAtlas::makeKeyHeader(paint, &glyphHdr);
 
     float fx = SkScalarToFloat(x);
