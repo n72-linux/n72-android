@@ -15,6 +15,7 @@ PRODUCT_LOCALES := en_US mdpi
 PRODUCT_PACKAGES += \
     SystemUI \
     Settings \
+    CMParts \
     Browser \
     Gallery3D \
     Calculator \

@@ -503,6 +503,37 @@ def main():
         ],
     )
 
+    # 6. frameworks/base/core/jni/android/graphics/NinePatchImpl.cpp
+    patch_file(
+        os.path.join(cm7, "frameworks/base/core/jni/android/graphics/NinePatchImpl.cpp"),
+        "n72-hwui: SkNinePatch::DrawMesh",
+        [
+            (
+                "    // if our canvas is GL, draw this as a mesh, which will be faster than\n"
+                "    // in parts (which is faster for raster)\n"
+                "    if (canvas && canvas->getViewport(NULL)) {\n"
+                "        SkNinePatch::DrawMesh(canvas, bounds, bitmap,\n"
+                "                              chunk.xDivs, chunk.numXDivs,\n"
+                "                              chunk.yDivs, chunk.numYDivs,\n"
+                "                              paint);\n"
+                "        return;\n"
+                "    }",
+                "    // n72-hwui: SkNinePatch::DrawMesh strips leading 0 divs and inverts\n"
+                "    // fixed vs. stretchable bands on 9-patches with xDivs[0]==0 or\n"
+                "    // yDivs[0]==0 (e.g. popup_bottom_medium.9.png). Fall through to\n"
+                "    // drawStretchyPatch, which emits batched drawBitmapRect/drawRect\n"
+                "    // calls cleanly in libn72hwui.\n"
+                "    if (false && canvas && canvas->getViewport(NULL)) {\n"
+                "        SkNinePatch::DrawMesh(canvas, bounds, bitmap,\n"
+                "                              chunk.xDivs, chunk.numXDivs,\n"
+                "                              chunk.yDivs, chunk.numYDivs,\n"
+                "                              paint);\n"
+                "        return;\n"
+                "    }",
+            ),
+        ],
+    )
+
 
 if __name__ == "__main__":
     main()

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Clean-room Sense 3.5 button states (brushed chrome normal, #7FB118 Sense green press/focus) -->
+<!-- Clean-room Sense 3.5 button states (brushed silver normal, #7FB118 Sense green focus ring & press) -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_pressed="true">
         <shape android:shape="rectangle">
@@ -10,43 +10,39 @@
                 android:angle="270" />
             <stroke android:width="1dp" android:color="#ffd0f7a7" />
             <corners android:radius="4dp" />
-            <padding android:left="10dp" android:top="6dp" android:right="10dp" android:bottom="6dp" />
+            <padding android:left="11dp" android:top="8dp" android:right="11dp" android:bottom="10dp" />
         </shape>
     </item>
     <item android:state_focused="true" android:state_enabled="true">
         <shape android:shape="rectangle">
             <gradient
-                android:startColor="#ff95d424"
-                android:centerColor="#ff7fb118"
-                android:endColor="#ff4c7007"
+                android:startColor="#fff4f6f8"
+                android:centerColor="#ffd4d8de"
+                android:endColor="#ffb6bcc4"
                 android:angle="270" />
-            <stroke android:width="1.5dp" android:color="#ffd0f7a7" />
+            <stroke android:width="2dp" android:color="#ff7fb118" />
             <corners android:radius="4dp" />
-            <padding android:left="10dp" android:top="6dp" android:right="10dp" android:bottom="6dp" />
+            <padding android:left="11dp" android:top="8dp" android:right="11dp" android:bottom="10dp" />
         </shape>
     </item>
     <item android:state_enabled="true">
-        <layer-list>
-            <item>
-                <shape android:shape="rectangle">
-                    <gradient
-                        android:startColor="#ff585e68"
-                        android:centerColor="#ff363b42"
-                        android:endColor="#ff22262c"
-                        android:angle="270" />
-                    <stroke android:width="1dp" android:color="#ff7a828e" />
-                    <corners android:radius="4dp" />
-                    <padding android:left="10dp" android:top="6dp" android:right="10dp" android:bottom="6dp" />
-                </shape>
-            </item>
-        </layer-list>
+        <shape android:shape="rectangle">
+            <gradient
+                android:startColor="#fff4f6f8"
+                android:centerColor="#ffd4d8de"
+                android:endColor="#ffb6bcc4"
+                android:angle="270" />
+            <stroke android:width="1dp" android:color="#ff7a828e" />
+            <corners android:radius="4dp" />
+            <padding android:left="11dp" android:top="8dp" android:right="11dp" android:bottom="10dp" />
+        </shape>
     </item>
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#ff26292e" />
-            <stroke android:width="1dp" android:color="#ff444950" />
+            <solid android:color="#ffd0d4da" />
+            <stroke android:width="1dp" android:color="#ff9aa0a8" />
             <corners android:radius="4dp" />
-            <padding android:left="10dp" android:top="6dp" android:right="10dp" android:bottom="6dp" />
+            <padding android:left="11dp" android:top="8dp" android:right="11dp" android:bottom="10dp" />
         </shape>
     </item>
 </selector>
