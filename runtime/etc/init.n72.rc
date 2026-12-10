@@ -33,11 +33,18 @@ on init
     mount devpts devpts /dev/pts
     mkdir /dev/graphics 0755 root graphics
     symlink /dev/fb0 /dev/graphics/fb0
+    mkdir /dev/dri 0755 root graphics
+    symlink /dev/card0 /dev/dri/card0
+    symlink /dev/card2 /dev/dri/card2
+    symlink /dev/renderD128 /dev/dri/renderD128
     chmod 0666 /dev/binder
     chmod 0666 /dev/ashmem
     chmod 0666 /dev/alarm
     chmod 0666 /dev/fb0
     chmod 0666 /dev/graphics/fb0
+    chmod 0666 /dev/card0
+    chmod 0666 /dev/card2
+    chmod 0666 /dev/renderD128
     chmod 0666 /dev/dri/card0
     chmod 0666 /dev/dri/renderD128
     chmod 0666 /sys/power/wake_lock
@@ -83,6 +90,9 @@ on boot
     chmod 0666 /dev/alarm
     chmod 0666 /dev/fb0
     chmod 0666 /dev/graphics/fb0
+    chmod 0666 /dev/card0
+    chmod 0666 /dev/card2
+    chmod 0666 /dev/renderD128
     chmod 0666 /dev/dri/card0
     chmod 0666 /dev/dri/renderD128
     chmod 0666 /sys/power/wake_lock
