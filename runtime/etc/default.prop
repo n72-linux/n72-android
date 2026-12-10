@@ -17,6 +17,8 @@ dalvik.vm.heapsize=24m
 dalvik.vm.heapgrowthlimit=16m
 dalvik.vm.dexopt-flags=m=y
 windowsmgr.max_events_per_sec=60
+persist.sys.scrollingcache=3
+persist.sys.strictmode.disable=1
 ro.kernel.android.checkjni=0
 net.dns1=8.8.8.8
 net.dns2=1.1.1.1

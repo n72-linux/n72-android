@@ -110,6 +110,8 @@ on boot
     setprop ro.radio.noril yes
     setprop ro.carrier wifi-only
     setprop hw.nobattery false
+    setprop persist.sys.scrollingcache 3
+    setprop persist.sys.strictmode.disable 1
 
     chown system sdcard_rw /mnt/sdcard
     chmod 0777 /mnt/sdcard

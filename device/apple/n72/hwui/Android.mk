@@ -15,7 +15,8 @@ LOCAL_C_INCLUDES := \
 	frameworks/base/opengl/include
 
 LOCAL_CFLAGS := \
-	-O2 \
+	-O3 \
+	-ffast-math \
 	-DLOG_TAG=\"n72-hwui\" \
 	-Wno-unused-parameter
 

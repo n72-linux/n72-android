@@ -27,6 +27,15 @@ struct N72GlyphEntry {
     uint8_t occupied;
 };
 
+struct N72GlyphKeyHeader {
+    uint32_t fontId;
+    uint32_t sizeBits;
+    uint32_t scaleBits;
+    uint32_t skewBits;
+    uint32_t baseHash;
+    uint16_t flags;
+};
+
 class N72GlyphAtlas {
 public:
     enum {
@@ -37,6 +46,14 @@ public:
 
     N72GlyphAtlas();
     ~N72GlyphAtlas();
+
+    static void makeKeyHeader(const SkPaint& paint, N72GlyphKeyHeader* out);
+
+    const N72GlyphEntry* lookupOrUploadFast(const N72GlyphKeyHeader& hdr,
+                                            SkGlyphCache* cache,
+                                            uint16_t glyphId,
+                                            void (*onBeforeReset)(void*) = NULL,
+                                            void* ctx = NULL);
 
     const N72GlyphEntry* lookupOrUpload(const SkPaint& paint,
                                         SkGlyphCache* cache,

@@ -144,6 +144,83 @@ static uint64_t hash_bytes_64(uint64_t h, const void* data, size_t len)
     return h;
 }
 
+enum { MAX_GRADIENTS = 256, MAX_GRAD_STOPS = 8 };
+
+struct N72LinearGrad {
+    const void* shader;
+    float x0, y0, x1, y1;
+    uint32_t colors[MAX_GRAD_STOPS];
+    float pos[MAX_GRAD_STOPS];
+    int count;
+    int tileMode;
+    uint32_t useSeq;
+};
+
+static pthread_mutex_t g_gradLock = PTHREAD_MUTEX_INITIALIZER;
+static N72LinearGrad g_grads[MAX_GRADIENTS];
+static uint32_t g_gradSeq = 0;
+
+static bool lookup_linear_gradient(const void* shader, N72LinearGrad* out)
+{
+    if (!shader) {
+        return false;
+    }
+    pthread_mutex_lock(&g_gradLock);
+    for (int i = 0; i < MAX_GRADIENTS; i++) {
+        if (g_grads[i].shader == shader) {
+            g_grads[i].useSeq = ++g_gradSeq;
+            *out = g_grads[i];
+            pthread_mutex_unlock(&g_gradLock);
+            return true;
+        }
+    }
+    pthread_mutex_unlock(&g_gradLock);
+    return false;
+}
+
+static void eval_grad_color(float axisPos, const float stops[], const uint32_t colors[],
+                            int count, uint32_t paintAlpha,
+                            uint8_t outRgba[4], uint8_t* outStraightAlpha)
+{
+    uint32_t a, r, g, b;
+    if (axisPos <= stops[0] || count <= 1) {
+        uint32_t c = colors[0];
+        a = SkColorGetA(c);
+        r = SkColorGetR(c);
+        g = SkColorGetG(c);
+        b = SkColorGetB(c);
+    } else if (axisPos >= stops[count - 1]) {
+        uint32_t c = colors[count - 1];
+        a = SkColorGetA(c);
+        r = SkColorGetR(c);
+        g = SkColorGetG(c);
+        b = SkColorGetB(c);
+    } else {
+        int k = 0;
+        while (k + 2 < count && axisPos > stops[k + 1]) {
+            k++;
+        }
+        float span = stops[k + 1] - stops[k];
+        float t = (span > 1e-6f) ? ((axisPos - stops[k]) / span) : 0.0f;
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+        uint32_t c0 = colors[k];
+        uint32_t c1 = colors[k + 1];
+        a = (uint32_t)((float)SkColorGetA(c0) + ((float)SkColorGetA(c1) - (float)SkColorGetA(c0)) * t + 0.5f);
+        r = (uint32_t)((float)SkColorGetR(c0) + ((float)SkColorGetR(c1) - (float)SkColorGetR(c0)) * t + 0.5f);
+        g = (uint32_t)((float)SkColorGetG(c0) + ((float)SkColorGetG(c1) - (float)SkColorGetG(c0)) * t + 0.5f);
+        b = (uint32_t)((float)SkColorGetB(c0) + ((float)SkColorGetB(c1) - (float)SkColorGetB(c0)) * t + 0.5f);
+    }
+    uint32_t fa = (a * paintAlpha + 127u) / 255u;
+    if (outStraightAlpha) {
+        *outStraightAlpha = (uint8_t)fa;
+    }
+    outRgba[0] = (uint8_t)((r * fa + 127u) / 255u);
+    outRgba[1] = (uint8_t)((g * fa + 127u) / 255u);
+    outRgba[2] = (uint8_t)((b * fa + 127u) / 255u);
+    outRgba[3] = (uint8_t)fa;
+}
+
 class N72HwuiCanvas : public SkCanvas {
 public:
     N72HwuiCanvas();
@@ -221,10 +298,17 @@ private:
 
     void emitClippedQuad(GLuint tex, GLenum src, GLenum dst,
                          const float xy[8], const float uv[8], const uint8_t rgba[4]);
+    void emitClippedQuadColors(GLuint tex, GLenum src, GLenum dst,
+                               const float xy[8], const float uv[8], const uint8_t rgba[16]);
+    void emitClippedQuadInternal(GLuint tex, GLenum src, GLenum dst,
+                                 const float xy[8], const float uv[8],
+                                 const uint8_t* rgba, bool perVertexColor);
     void emitClippedTriangles(GLuint tex, GLenum src, GLenum dst,
                               const N72Vertex* verts, uint32_t count);
 
     void mapRectCorners(const SkMatrix& m, float l, float t, float r, float b, float xy[8]);
+    bool tryDrawLinearGradientRect(float l, float t, float r, float b,
+                                   const SkPaint& paint, GLenum bsrc, GLenum bdst);
     void drawRectSinglePass(const SkRect& rect, const SkPaint& paint);
     void drawPaintSinglePass(const SkPaint& paint);
     void drawBitmapQuad(const SkBitmap& bitmap, const SkIRect* src,
@@ -471,9 +555,9 @@ void N72HwuiCanvas::mapRectCorners(const SkMatrix& m, float l, float t, float r,
     }
 }
 
-void N72HwuiCanvas::emitClippedQuad(GLuint tex, GLenum src, GLenum dst,
-                                    const float xy[8], const float uv[8],
-                                    const uint8_t rgba[4])
+void N72HwuiCanvas::emitClippedQuadInternal(GLuint tex, GLenum src, GLenum dst,
+                                            const float xy[8], const float uv[8],
+                                            const uint8_t* rgba, bool perVertexColor)
 {
     const SkRegion& clip = this->getTotalClip();
     if (clip.isEmpty()) {
@@ -488,8 +572,13 @@ void N72HwuiCanvas::emitClippedQuad(GLuint tex, GLenum src, GLenum dst,
     if (clip.isRect()) {
         SkIRect r = clip.getBounds();
         if (r.intersect(ox, oy, ox + vw, oy + vh)) {
-            mBatcher.addQuad(tex, src, dst, r.fLeft, r.fTop, r.width(), r.height(),
-                             xy, uv, rgba);
+            if (perVertexColor) {
+                mBatcher.addQuadColors(tex, src, dst, r.fLeft, r.fTop, r.width(), r.height(),
+                                       xy, uv, rgba);
+            } else {
+                mBatcher.addQuad(tex, src, dst, r.fLeft, r.fTop, r.width(), r.height(),
+                                 xy, uv, rgba);
+            }
         }
         return;
     }
@@ -509,10 +598,29 @@ void N72HwuiCanvas::emitClippedQuad(GLuint tex, GLenum src, GLenum dst,
     for (; !it.done(); it.next()) {
         SkIRect r = it.rect();
         if (r.intersect(ox, oy, ox + vw, oy + vh) && SkIRect::Intersects(r, qBounds)) {
-            mBatcher.addQuad(tex, src, dst, r.fLeft, r.fTop, r.width(), r.height(),
-                             xy, uv, rgba);
+            if (perVertexColor) {
+                mBatcher.addQuadColors(tex, src, dst, r.fLeft, r.fTop, r.width(), r.height(),
+                                       xy, uv, rgba);
+            } else {
+                mBatcher.addQuad(tex, src, dst, r.fLeft, r.fTop, r.width(), r.height(),
+                                 xy, uv, rgba);
+            }
         }
     }
+}
+
+void N72HwuiCanvas::emitClippedQuad(GLuint tex, GLenum src, GLenum dst,
+                                    const float xy[8], const float uv[8],
+                                    const uint8_t rgba[4])
+{
+    emitClippedQuadInternal(tex, src, dst, xy, uv, rgba, false);
+}
+
+void N72HwuiCanvas::emitClippedQuadColors(GLuint tex, GLenum src, GLenum dst,
+                                          const float xy[8], const float uv[8],
+                                          const uint8_t rgba[16])
+{
+    emitClippedQuadInternal(tex, src, dst, xy, uv, rgba, true);
 }
 
 void N72HwuiCanvas::emitClippedTriangles(GLuint tex, GLenum src, GLenum dst,
@@ -960,6 +1068,9 @@ void N72HwuiCanvas::drawPaintSinglePass(const SkPaint& paint)
     if (SkColorGetA(c) == 0 && bsrc == GL_ONE && bdst == GL_ONE_MINUS_SRC_ALPHA) {
         return;
     }
+    if (bsrc == GL_ONE && bdst == GL_ONE_MINUS_SRC_ALPHA && SkColorGetA(c) == 255) {
+        bdst = GL_ZERO;
+    }
 
     SkIRect cb = this->getTotalClip().getBounds();
     int ox = mBatcher.originX();
@@ -1004,6 +1115,124 @@ void N72HwuiCanvas::drawPaint(const SkPaint& paint)
     drawPaintSinglePass(paint);
 }
 
+bool N72HwuiCanvas::tryDrawLinearGradientRect(float l, float t, float r, float b,
+                                              const SkPaint& paint, GLenum bsrc, GLenum bdst)
+{
+    SkShader* shader = paint.getShader();
+    if (!shader || paint.getStyle() != SkPaint::kFill_Style ||
+        paint.getColorFilter() || paint.getMaskFilter() || paint.getPathEffect()) {
+        return false;
+    }
+
+    N72LinearGrad grad;
+    if (!lookup_linear_gradient(shader, &grad)) {
+        return false;
+    }
+    if (grad.tileMode != SkShader::kClamp_TileMode ||
+        grad.count < 2 || grad.count > MAX_GRAD_STOPS) {
+        return false;
+    }
+
+    float gx0 = grad.x0, gy0 = grad.y0;
+    float gx1 = grad.x1, gy1 = grad.y1;
+    SkMatrix lm;
+    if (shader->getLocalMatrix(&lm)) {
+        if (lm.hasPerspective()) {
+            return false;
+        }
+        SkPoint pts[2];
+        pts[0].set(SkFloatToScalar(gx0), SkFloatToScalar(gy0));
+        pts[1].set(SkFloatToScalar(gx1), SkFloatToScalar(gy1));
+        lm.mapPoints(pts, 2);
+        gx0 = SkScalarToFloat(pts[0].fX);
+        gy0 = SkScalarToFloat(pts[0].fY);
+        gx1 = SkScalarToFloat(pts[1].fX);
+        gy1 = SkScalarToFloat(pts[1].fY);
+    }
+
+    bool vertical = (fabsf(gx1 - gx0) < 1e-3f && fabsf(gy1 - gy0) > 1e-3f);
+    bool horizontal = (!vertical && fabsf(gy1 - gy0) < 1e-3f && fabsf(gx1 - gx0) > 1e-3f);
+    if (!vertical && !horizontal) {
+        return false;
+    }
+
+    float a0 = vertical ? gy0 : gx0;
+    float a1 = vertical ? gy1 : gx1;
+    float rStart = vertical ? t : l;
+    float rEnd = vertical ? b : r;
+    if (rEnd <= rStart) {
+        return true;
+    }
+
+    float stops[MAX_GRAD_STOPS];
+    uint32_t cols[MAX_GRAD_STOPS];
+    float span = a1 - a0;
+    int n = grad.count;
+    if (span > 0.0f) {
+        for (int i = 0; i < n; i++) {
+            stops[i] = a0 + grad.pos[i] * span;
+            cols[i] = grad.colors[i];
+        }
+    } else {
+        for (int i = 0; i < n; i++) {
+            int srcIdx = (n - 1) - i;
+            stops[i] = a0 + grad.pos[srcIdx] * span;
+            cols[i] = grad.colors[srcIdx];
+        }
+    }
+
+    float cuts[MAX_GRAD_STOPS + 2];
+    int nCuts = 0;
+    cuts[nCuts++] = rStart;
+    for (int i = 0; i < n; i++) {
+        if (stops[i] > cuts[nCuts - 1] + 1e-3f && stops[i] < rEnd - 1e-3f) {
+            cuts[nCuts++] = stops[i];
+        }
+    }
+    cuts[nCuts++] = rEnd;
+
+    const SkMatrix& m = this->getTotalMatrix();
+    uint32_t paintAlpha = (uint32_t)paint.getAlpha();
+
+    for (int s = 0; s + 1 < nCuts; s++) {
+        float c0 = cuts[s];
+        float c1 = cuts[s + 1];
+        uint8_t rgba0[4], rgba1[4];
+        uint8_t aStart = 0, aEnd = 0;
+        eval_grad_color(c0, stops, cols, n, paintAlpha, rgba0, &aStart);
+        eval_grad_color(c1, stops, cols, n, paintAlpha, rgba1, &aEnd);
+
+        if (bsrc == GL_ONE && bdst == GL_ONE_MINUS_SRC_ALPHA &&
+            aStart == 0 && aEnd == 0) {
+            continue;
+        }
+        GLenum bandSrc = bsrc;
+        GLenum bandDst = bdst;
+        if (bandSrc == GL_ONE && bandDst == GL_ONE_MINUS_SRC_ALPHA &&
+            aStart == 255 && aEnd == 255) {
+            bandDst = GL_ZERO;
+        }
+
+        float xy[8];
+        uint8_t cornerRgba[16];
+        if (vertical) {
+            mapRectCorners(m, l, c0, r, c1, xy);
+            memcpy(cornerRgba + 0, rgba0, 4);
+            memcpy(cornerRgba + 4, rgba0, 4);
+            memcpy(cornerRgba + 8, rgba1, 4);
+            memcpy(cornerRgba + 12, rgba1, 4);
+        } else {
+            mapRectCorners(m, c0, t, c1, b, xy);
+            memcpy(cornerRgba + 0, rgba0, 4);
+            memcpy(cornerRgba + 4, rgba1, 4);
+            memcpy(cornerRgba + 8, rgba1, 4);
+            memcpy(cornerRgba + 12, rgba0, 4);
+        }
+        emitClippedQuadColors(0, bandSrc, bandDst, xy, NULL, cornerRgba);
+    }
+    return true;
+}
+
 void N72HwuiCanvas::drawRectSinglePass(const SkRect& rect, const SkPaint& paint)
 {
     bool skip = false;
@@ -1021,6 +1250,17 @@ void N72HwuiCanvas::drawRectSinglePass(const SkRect& rect, const SkPaint& paint)
 
     if (paint.getShader() && bsrc == GL_ZERO && bdst == GL_ONE_MINUS_SRC_ALPHA && !isInFboLayer()) {
         /* Unclipped View fadingEdge pass over screen framebuffer: avoid erasing background */
+        return;
+    }
+
+    float l = SkScalarToFloat(rect.fLeft);
+    float t = SkScalarToFloat(rect.fTop);
+    float r = SkScalarToFloat(rect.fRight);
+    float b = SkScalarToFloat(rect.fBottom);
+    if (l > r) { float tmp = l; l = r; r = tmp; }
+    if (t > b) { float tmp = t; t = b; b = tmp; }
+
+    if (paint.getShader() && tryDrawLinearGradientRect(l, t, r, b, paint, bsrc, bdst)) {
         return;
     }
 
@@ -1063,16 +1303,13 @@ void N72HwuiCanvas::drawRectSinglePass(const SkRect& rect, const SkPaint& paint)
     if (SkColorGetA(col) == 0 && bsrc == GL_ONE && bdst == GL_ONE_MINUS_SRC_ALPHA) {
         return;
     }
+    if (bsrc == GL_ONE && bdst == GL_ONE_MINUS_SRC_ALPHA && SkColorGetA(col) == 255) {
+        bdst = GL_ZERO;
+    }
 
     uint8_t rgba[4];
     color_to_premul(col, rgba);
     const SkMatrix& m = this->getTotalMatrix();
-    float l = SkScalarToFloat(rect.fLeft);
-    float t = SkScalarToFloat(rect.fTop);
-    float r = SkScalarToFloat(rect.fRight);
-    float b = SkScalarToFloat(rect.fBottom);
-    if (l > r) { float tmp = l; l = r; r = tmp; }
-    if (t > b) { float tmp = t; t = b; b = tmp; }
 
     SkPaint::Style style = paint.getStyle();
     if (style == SkPaint::kFill_Style || style == SkPaint::kStrokeAndFill_Style) {
@@ -1333,6 +1570,11 @@ void N72HwuiCanvas::drawBitmapQuad(const SkBitmap& bitmap, const SkIRect* src,
         rgba[3] = pa;
     }
 
+    if (bsrc == GL_ONE && bdst == GL_ONE_MINUS_SRC_ALPHA && pa == 255 && !ti.isAlphaOnly &&
+        (bitmap.isOpaque() || bitmap.getConfig() == SkBitmap::kRGB_565_Config)) {
+        bdst = GL_ZERO;
+    }
+
     emitClippedQuad(ti.tex, bsrc, bdst, xy, uv, rgba);
 }
 
@@ -1450,20 +1692,25 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
         return;
     }
 
-    int count = paint.textToGlyphs(text, byteLength, NULL);
-    if (count <= 0) {
-        return;
-    }
-
     uint16_t stackGlyphs[128];
     uint16_t* glyphs = stackGlyphs;
-    if (count > 128) {
+    int count;
+    if (byteLength <= 128) {
+        count = paint.textToGlyphs(text, byteLength, stackGlyphs);
+        if (count <= 0) {
+            return;
+        }
+    } else {
+        count = paint.textToGlyphs(text, byteLength, NULL);
+        if (count <= 0) {
+            return;
+        }
         glyphs = (uint16_t*)malloc((size_t)count * sizeof(uint16_t));
         if (!glyphs) {
             return;
         }
+        paint.textToGlyphs(text, byteLength, glyphs);
     }
-    paint.textToGlyphs(text, byteLength, glyphs);
 
     SkAutoGlyphCache ac(paint, NULL);
     SkGlyphCache* gc = ac.getCache();
@@ -1471,6 +1718,25 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
         if (glyphs != stackGlyphs) free(glyphs);
         return;
     }
+
+    const SkRegion& clip = this->getTotalClip();
+    if (clip.isEmpty()) {
+        if (glyphs != stackGlyphs) free(glyphs);
+        return;
+    }
+    bool fastClip = clip.isRect();
+    SkIRect fastClipRect;
+    if (fastClip) {
+        fastClipRect = clip.getBounds();
+        if (!fastClipRect.intersect(mBatcher.originX(), mBatcher.originY(),
+                                    mBatcher.originX() + mBatcher.viewWidth(),
+                                    mBatcher.originY() + mBatcher.viewHeight())) {
+            if (glyphs != stackGlyphs) free(glyphs);
+            return;
+        }
+    }
+    N72GlyphAtlas::N72GlyphKeyHeader glyphHdr;
+    N72GlyphAtlas::makeKeyHeader(paint, &glyphHdr);
 
     float fx = SkScalarToFloat(x);
     float fy = (textKind == 2) ? SkScalarToFloat(constY) : SkScalarToFloat(y);
@@ -1513,8 +1779,8 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
             fy += SkFixedToFloat(gm.fAdvanceY);
         }
 
-        const N72GlyphEntry* ent = mGlyphAtlas.lookupOrUpload(paint, gc, gid,
-                                                            beforeAtlasResetCb, this);
+        const N72GlyphEntry* ent = mGlyphAtlas.lookupOrUploadFast(glyphHdr, gc, gid,
+                                                                beforeAtlasResetCb, this);
         if (!ent || ent->empty) {
             continue;
         }
@@ -1538,6 +1804,11 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
             float sy0 = floorf(t + ty + 0.5f);
             float sx1 = sx0 + (float)ent->width;
             float sy1 = sy0 + (float)ent->height;
+            if (fastClip &&
+                (sx1 <= (float)fastClipRect.fLeft || sx0 >= (float)fastClipRect.fRight ||
+                 sy1 <= (float)fastClipRect.fTop  || sy0 >= (float)fastClipRect.fBottom)) {
+                continue;
+            }
             xy[0] = sx0; xy[1] = sy0;
             xy[2] = sx1; xy[3] = sy0;
             xy[4] = sx1; xy[5] = sy1;
@@ -1545,7 +1816,14 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
         } else {
             mapRectCorners(m, l, t, r, b, xy);
         }
-        emitClippedQuad(atlasTex, bsrc, bdst, xy, uv, rgba);
+        if (fastClip) {
+            mBatcher.addQuad(atlasTex, bsrc, bdst,
+                             fastClipRect.fLeft, fastClipRect.fTop,
+                             fastClipRect.width(), fastClipRect.height(),
+                             xy, uv, rgba);
+        } else {
+            emitClippedQuad(atlasTex, bsrc, bdst, xy, uv, rgba);
+        }
     }
 
     if (glyphs != stackGlyphs) {
@@ -1803,6 +2081,64 @@ void n72_hwui_free_caches(void)
 void n72_hwui_abandon_caches(void)
 {
     N72HwuiCanvas::abandonAllCaches();
+}
+
+void n72_hwui_register_linear_gradient(const void* shader,
+                                       float x0, float y0, float x1, float y1,
+                                       const uint32_t* colors, const float* pos,
+                                       int count, int tileMode)
+{
+    if (!shader || !colors || count < 2 || count > MAX_GRAD_STOPS) {
+        return;
+    }
+    pthread_mutex_lock(&g_gradLock);
+    int slot = -1;
+    int lruSlot = 0;
+    for (int i = 0; i < MAX_GRADIENTS; i++) {
+        if (g_grads[i].shader == shader) {
+            slot = i;
+            break;
+        }
+        if (g_grads[i].shader == NULL && slot < 0) {
+            slot = i;
+        }
+        if (g_grads[i].useSeq < g_grads[lruSlot].useSeq) {
+            lruSlot = i;
+        }
+    }
+    if (slot < 0) {
+        slot = lruSlot;
+    }
+    N72LinearGrad& dst = g_grads[slot];
+    dst.shader = shader;
+    dst.x0 = x0;
+    dst.y0 = y0;
+    dst.x1 = x1;
+    dst.y1 = y1;
+    dst.count = count;
+    dst.tileMode = tileMode;
+    dst.useSeq = ++g_gradSeq;
+    for (int i = 0; i < count; i++) {
+        dst.colors[i] = colors[i];
+        dst.pos[i] = pos ? pos[i] : ((float)i / (float)(count - 1));
+    }
+    pthread_mutex_unlock(&g_gradLock);
+}
+
+void n72_hwui_unregister_shader(const void* shader)
+{
+    if (!shader) {
+        return;
+    }
+    pthread_mutex_lock(&g_gradLock);
+    for (int i = 0; i < MAX_GRADIENTS; i++) {
+        if (g_grads[i].shader == shader) {
+            g_grads[i].shader = NULL;
+            g_grads[i].useSeq = 0;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_gradLock);
 }
 
 }

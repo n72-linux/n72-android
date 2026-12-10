@@ -49,6 +49,10 @@ public:
                  int sx, int sy, int sw, int sh,
                  const float xy[8], const float uv[8], const uint8_t rgba[4]);
 
+    bool addQuadColors(GLuint tex, GLenum src, GLenum dst,
+                       int sx, int sy, int sw, int sh,
+                       const float xy[8], const float uv[8], const uint8_t rgba[16]);
+
     bool addTriangles(GLuint tex, GLenum src, GLenum dst,
                       int sx, int sy, int sw, int sh,
                       const N72Vertex* verts, uint32_t count);
@@ -79,6 +83,7 @@ private:
     int mViewH;
     int mOriginX;
     int mOriginY;
+    bool mStatsLog;
 
     N72BatchStats mStats;
 

@@ -31,7 +31,8 @@ N72Batcher::N72Batcher()
       mViewW(0),
       mViewH(0),
       mOriginX(0),
-      mOriginY(0)
+      mOriginY(0),
+      mStatsLog(false)
 {
     memset(&mStats, 0, sizeof(mStats));
     ensureCapacity(4096, 256);
@@ -152,6 +153,40 @@ bool N72Batcher::addQuad(GLuint tex, GLenum src, GLenum dst,
     return true;
 }
 
+bool N72Batcher::addQuadColors(GLuint tex, GLenum src, GLenum dst,
+                               int sx, int sy, int sw, int sh,
+                               const float xy[8], const float uv[8], const uint8_t rgba[16])
+{
+    if (sw <= 0 || sh <= 0) {
+        return true;
+    }
+    if (!ensureCapacity(6, 1)) {
+        return false;
+    }
+    N72DrawBucket* b = getBucket(tex, src, dst, sx, sy, sw, sh);
+    if (!b) {
+        return false;
+    }
+
+    N72Vertex* v = &mVertices[mVertexCount];
+    static const int kTriIdx[6] = { 0, 1, 2, 0, 2, 3 };
+    for (int i = 0; i < 6; i++) {
+        int idx = kTriIdx[i];
+        v[i].x = xy[idx * 2];
+        v[i].y = xy[idx * 2 + 1];
+        v[i].u = uv ? uv[idx * 2] : 0.0f;
+        v[i].v = uv ? uv[idx * 2 + 1] : 0.0f;
+        v[i].r = rgba[idx * 4 + 0];
+        v[i].g = rgba[idx * 4 + 1];
+        v[i].b = rgba[idx * 4 + 2];
+        v[i].a = rgba[idx * 4 + 3];
+    }
+
+    mVertexCount += 6;
+    b->vertexCount += 6;
+    return true;
+}
+
 bool N72Batcher::addTriangles(GLuint tex, GLenum src, GLenum dst,
                               int sx, int sy, int sw, int sh,
                               const N72Vertex* verts, uint32_t count)
@@ -198,8 +233,8 @@ void N72Batcher::flush()
     glDisable(GL_ALPHA_TEST);
     glDisable(GL_FOG);
     glDisable(GL_DITHER);
+    glShadeModel(GL_SMOOTH);
     glEnable(GL_SCISSOR_TEST);
-    glEnable(GL_BLEND);
 
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_COLOR_ARRAY);
@@ -213,6 +248,7 @@ void N72Batcher::flush()
 
     GLuint curTex = (GLuint)-1;
     int texEnabled = -1;
+    int blendEnabled = -1;
     GLenum curSrc = 0;
     GLenum curDst = 0;
     int curSx = -1, curSy = -1, curSw = -1, curSh = -1;
@@ -235,10 +271,21 @@ void N72Batcher::flush()
             curSh = b.sh;
         }
 
-        if (b.blendSrc != curSrc || b.blendDst != curDst) {
-            glBlendFunc(b.blendSrc, b.blendDst);
-            curSrc = b.blendSrc;
-            curDst = b.blendDst;
+        if (b.blendSrc == GL_ONE && b.blendDst == GL_ZERO) {
+            if (blendEnabled != 0) {
+                glDisable(GL_BLEND);
+                blendEnabled = 0;
+            }
+        } else {
+            if (blendEnabled != 1) {
+                glEnable(GL_BLEND);
+                blendEnabled = 1;
+            }
+            if (b.blendSrc != curSrc || b.blendDst != curDst) {
+                glBlendFunc(b.blendSrc, b.blendDst);
+                curSrc = b.blendSrc;
+                curDst = b.blendDst;
+            }
         }
 
         if (b.tex == 0) {
@@ -279,9 +326,12 @@ void N72Batcher::flush()
     mStats.totalQuads += emittedVerts / 6;
     mStats.totalFlushUs += dt;
 
-    char prop[32] = "0";
-    property_get("debug.n72.hwui.stats", prop, "0");
-    if (mStats.frames == 1 || (mStats.frames % 120) == 0 || prop[0] == '1') {
+    if (mStats.frames == 1 || (mStats.frames % 120) == 0) {
+        char prop[32] = "0";
+        property_get("debug.n72.hwui.stats", prop, "0");
+        mStatsLog = (prop[0] == '1');
+    }
+    if (mStats.frames == 1 || (mStats.frames % 120) == 0 || mStatsLog) {
         LOGI("n72-hwui flush: frame=%u calls=%u quads=%u flush=%uus (avg_calls=%u)",
              mStats.frames, mBucketCount, emittedVerts / 6, dt,
              mStats.totalDrawCalls / mStats.frames);

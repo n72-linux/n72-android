@@ -62,6 +62,8 @@ PRODUCT_PROPERTY_OVERRIDES += \
     ro.carrier=wifi-only \
     ro.radio.noril=yes \
     ro.config.nocheckin=1 \
-    windowsmgr.max_events_per_sec=60
+    windowsmgr.max_events_per_sec=60 \
+    persist.sys.scrollingcache=3 \
+    persist.sys.strictmode.disable=1
 
 PRODUCT_PACKAGE_OVERLAYS := device/apple/n72/overlay

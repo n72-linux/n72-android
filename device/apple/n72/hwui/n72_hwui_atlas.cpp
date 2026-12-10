@@ -26,17 +26,6 @@ static uint32_t float_bits(float f)
     return u;
 }
 
-static uint32_t hash_glyph_key(const N72GlyphEntry& k)
-{
-    uint32_t h = 2166136261u;
-    h = (h ^ k.fontId) * 16777619u;
-    h = (h ^ k.sizeBits) * 16777619u;
-    h = (h ^ k.scaleBits) * 16777619u;
-    h = (h ^ k.skewBits) * 16777619u;
-    h = (h ^ ((uint32_t)k.flags << 16 | k.glyphId)) * 16777619u;
-    return h;
-}
-
 N72GlyphAtlas::N72GlyphAtlas()
     : mTex(0),
       mShelfX(1),
@@ -116,11 +105,26 @@ bool N72GlyphAtlas::allocRect(int w, int h, int* outX, int* outY)
     return true;
 }
 
-const N72GlyphEntry* N72GlyphAtlas::lookupOrUpload(const SkPaint& paint,
-                                                   SkGlyphCache* cache,
-                                                   uint16_t glyphId,
-                                                   void (*onBeforeReset)(void*),
-                                                   void* ctx)
+void N72GlyphAtlas::makeKeyHeader(const SkPaint& paint, N72GlyphKeyHeader* out)
+{
+    out->fontId = SkTypeface::UniqueID(paint.getTypeface());
+    out->sizeBits = float_bits(SkScalarToFloat(paint.getTextSize()));
+    out->scaleBits = float_bits(SkScalarToFloat(paint.getTextScaleX()));
+    out->skewBits = float_bits(SkScalarToFloat(paint.getTextSkewX()));
+    out->flags = (uint16_t)(paint.getFlags() & 0xFFFFu);
+    uint32_t h = 2166136261u;
+    h = (h ^ out->fontId) * 16777619u;
+    h = (h ^ out->sizeBits) * 16777619u;
+    h = (h ^ out->scaleBits) * 16777619u;
+    h = (h ^ out->skewBits) * 16777619u;
+    out->baseHash = h;
+}
+
+const N72GlyphEntry* N72GlyphAtlas::lookupOrUploadFast(const N72GlyphKeyHeader& hdr,
+                                                       SkGlyphCache* cache,
+                                                       uint16_t glyphId,
+                                                       void (*onBeforeReset)(void*),
+                                                       void* ctx)
 {
     if (!cache || !ensureTexture()) {
         return NULL;
@@ -128,14 +132,14 @@ const N72GlyphEntry* N72GlyphAtlas::lookupOrUpload(const SkPaint& paint,
 
     N72GlyphEntry key;
     memset(&key, 0, sizeof(key));
-    key.fontId = SkTypeface::UniqueID(paint.getTypeface());
-    key.sizeBits = float_bits(SkScalarToFloat(paint.getTextSize()));
-    key.scaleBits = float_bits(SkScalarToFloat(paint.getTextScaleX()));
-    key.skewBits = float_bits(SkScalarToFloat(paint.getTextSkewX()));
-    key.flags = (uint16_t)(paint.getFlags() & 0xFFFFu);
+    key.fontId = hdr.fontId;
+    key.sizeBits = hdr.sizeBits;
+    key.scaleBits = hdr.scaleBits;
+    key.skewBits = hdr.skewBits;
+    key.flags = hdr.flags;
     key.glyphId = glyphId;
 
-    uint32_t start = hash_glyph_key(key) & (HASH_CAP - 1);
+    uint32_t start = ((hdr.baseHash ^ ((uint32_t)hdr.flags << 16 | glyphId)) * 16777619u) & (HASH_CAP - 1);
     uint32_t slot = start;
     bool foundFree = false;
     uint32_t freeSlot = 0;
@@ -256,6 +260,17 @@ const N72GlyphEntry* N72GlyphAtlas::lookupOrUpload(const SkPaint& paint,
     return &dst;
 }
 
+const N72GlyphEntry* N72GlyphAtlas::lookupOrUpload(const SkPaint& paint,
+                                                   SkGlyphCache* cache,
+                                                   uint16_t glyphId,
+                                                   void (*onBeforeReset)(void*),
+                                                   void* ctx)
+{
+    N72GlyphKeyHeader hdr;
+    makeKeyHeader(paint, &hdr);
+    return lookupOrUploadFast(hdr, cache, glyphId, onBeforeReset, ctx);
+}
+
 void N72GlyphAtlas::freeGl()
 {
     if (mTex != 0) {
@@ -333,7 +348,8 @@ bool N72TexCache::acquire(const SkBitmap& bitmap, N72TexInfo* out)
     uint8_t cfg = (uint8_t)bitmap.getConfig();
 
     if (ref != NULL) {
-        for (Node* cur = mHead; cur; cur = cur->next) {
+        Node* prev = NULL;
+        for (Node* cur = mHead; cur; prev = cur, cur = cur->next) {
             if (cur->pixelRef == ref &&
                 cur->offset == refOff &&
                 cur->genId == gen &&
@@ -341,6 +357,11 @@ bool N72TexCache::acquire(const SkBitmap& bitmap, N72TexInfo* out)
                 cur->h == h &&
                 cur->cfg == cfg) {
                 cur->lruSeq = ++mSeq;
+                if (prev != NULL) {
+                    prev->next = cur->next;
+                    cur->next = mHead;
+                    mHead = cur;
+                }
                 mHits++;
                 out->tex = cur->tex;
                 out->width = cur->w;
@@ -584,9 +605,15 @@ GLuint N72OpCache::lookup(uint64_t key, int* outW, int* outH)
     if (key == 0) {
         return 0;
     }
-    for (Entry* cur = mHead; cur; cur = cur->next) {
+    Entry* prev = NULL;
+    for (Entry* cur = mHead; cur; prev = cur, cur = cur->next) {
         if (cur->key == key) {
             cur->lruSeq = ++mSeq;
+            if (prev != NULL) {
+                prev->next = cur->next;
+                cur->next = mHead;
+                mHead = cur;
+            }
             if (outW) *outW = cur->w;
             if (outH) *outH = cur->h;
             return cur->tex;

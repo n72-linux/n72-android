@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include <cutils/log.h>
+#include <cutils/properties.h>
 #include <hardware/gralloc.h>
 #include <ui/android_native_buffer.h>
 #include <ui/egl/android_natives.h>
@@ -355,7 +356,16 @@ int n72_android_win_swap(struct egl_surface *s)
 		return -ENOMEM;
 
 	gl_end_frame(gl, 0);
-	gl_gpu_sync(gl);
+	{
+		static int s_sync_swap = -1;
+		if (s_sync_swap < 0) {
+			char prop[16] = "0";
+			property_get("debug.n72.sync_swap", prop, "0");
+			s_sync_swap = (prop[0] == '1') ? 1 : 0;
+		}
+		if (s_sync_swap)
+			gl_gpu_sync(gl);
+	}
 
 	if (wp->cur_abuf) {
 		hnd = (struct n72_private_handle_t *)wp->cur_abuf->handle;

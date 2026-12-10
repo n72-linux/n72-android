@@ -78,20 +78,6 @@ jobs:
           rm -f "$CM7_DIR/vendor/cyanogen/products/AndroidProducts.mk" \
                 "$CM7_DIR/vendor/cyanogen/vendorsetup.sh"
 
-          # Fix GCC > 4.7 guard on <sys/resource.h> for Ubuntu 14.04 glibc 2.19 + GCC 4.4
-          sed -i '/#include <signal.h>/a #include <sys/resource.h>' "$CM7_DIR/dalvik/vm/native/dalvik_system_Zygote.c"
-
-          # ARMv6 Thumb-1 cannot assemble inline 'mrc p15'; use kuser helper 0xffff0fe0 in Thumb-1
-          sed -i 's/^# *ifdef HAVE_ARM_TLS_REGISTER/#    if defined(HAVE_ARM_TLS_REGISTER) \&\& (!defined(__thumb__) || defined(__thumb2__))/' \
-            "$CM7_DIR/bionic/libc/private/bionic_tls.h"
-          sed -i 's|^# *define __get_tls().*0xffff0ff0.*|#      define __get_tls() (*((volatile void* (*)(void))0xffff0fe0))()|' \
-            "$CM7_DIR/bionic/libc/private/bionic_tls.h"
-          ! grep -q '0xffff0ff0' "$CM7_DIR/bionic/libc/private/bionic_tls.h"
-          grep -q '!defined(__thumb__)' "$CM7_DIR/bionic/libc/private/bionic_tls.h"
-
-          # Hook libn72hwui GLES 1.1 hardware UI Canvas into CM7 frameworks/base
-          python3 "$GITHUB_WORKSPACE/device/apple/n72/patches/apply-hwui-patches.py" "$CM7_DIR"
-
       - name: Build CM7.2 systemimage & ramdisk for n72
         run: |
           CM7_DIR="$RUNNER_TEMP/cm7"
