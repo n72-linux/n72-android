@@ -353,38 +353,119 @@ public final class RosieActivity extends Activity {
             "Toggle Soft Back/Menu Bar",
             "System Settings"
         };
-        new AlertDialog.Builder(this)
-            .setTitle("Personalize HTC Sense 3.5")
-            .setItems(items, new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface dialog, int which) {
-                    SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
-                    if (which == 0) {
-                        mBokeh.setTheme(BokehBackgroundView.THEME_SPECTRUM);
-                        sp.edit().putInt(KEY_THEME, BokehBackgroundView.THEME_SPECTRUM).commit();
-                    } else if (which == 1) {
-                        mBokeh.setTheme(BokehBackgroundView.THEME_CHARCOAL);
-                        sp.edit().putInt(KEY_THEME, BokehBackgroundView.THEME_CHARCOAL).commit();
-                    } else if (which == 2) {
-                        mBokeh.setTheme(BokehBackgroundView.THEME_EMERALD);
-                        sp.edit().putInt(KEY_THEME, BokehBackgroundView.THEME_EMERALD).commit();
-                    } else if (which == 3) {
-                        openCarousel(210f);
-                    } else if (which == 4) {
-                        openLeapOverview();
-                    } else if (which == 5) {
-                        launchSenseLockscreen();
-                    } else if (which == 6) {
-                        boolean show = mSoftNavBar.getVisibility() != View.VISIBLE;
-                        mSoftNavBar.setVisibility(show ? View.VISIBLE : View.GONE);
-                        sp.edit().putBoolean(KEY_SOFT_NAV, show).commit();
-                    } else if (which == 7) {
-                        try {
-                            startActivity(new Intent(Settings.ACTION_SETTINGS));
-                        } catch (Exception ignored) {}
-                    }
+        final float d = getResources().getDisplayMetrics().density;
+        final android.app.Dialog dlg = new android.app.Dialog(this);
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+        }
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable panelBg = new GradientDrawable();
+        panelBg.setColor(0xF5191D24);
+        panelBg.setCornerRadius(10f * d);
+        panelBg.setStroke((int) Math.max(1f, 1.2f * d), 0xFF646C78);
+        root.setBackgroundDrawable(panelBg);
+
+        TextView title = new TextView(this);
+        title.setText("Personalize HTC Sense 3.5");
+        title.setTextColor(0xFFFFFFFF);
+        title.setTextSize(15f);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        title.setShadowLayer(1.5f, 0f, 1f, 0xCC000000);
+        title.setPadding((int) (14 * d), (int) (11 * d), (int) (14 * d), (int) (10 * d));
+        GradientDrawable hdrBg = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] { 0xFF565C66, 0xFF333840, 0xFF1F2329 });
+        hdrBg.setCornerRadii(new float[] { 9f * d, 9f * d, 9f * d, 9f * d, 0f, 0f, 0f, 0f });
+        title.setBackgroundDrawable(hdrBg);
+        root.addView(title, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        android.widget.ListView lv = new android.widget.ListView(this);
+        lv.setCacheColorHint(0);
+        lv.setDivider(new android.graphics.drawable.ColorDrawable(0xFF2D333C));
+        lv.setDividerHeight((int) Math.max(1f, 1f * d));
+        GradientDrawable pressBg = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] { 0xFF95D822, 0xFF7FB118 });
+        android.graphics.drawable.StateListDrawable listSel = new android.graphics.drawable.StateListDrawable();
+        listSel.addState(new int[] { android.R.attr.state_pressed }, pressBg);
+        listSel.addState(new int[] {}, new android.graphics.drawable.ColorDrawable(0));
+        lv.setSelector(listSel);
+        lv.setAdapter(new android.widget.ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, items) {
+            @Override
+            public View getView(int position, View convertView, android.view.ViewGroup parent) {
+                TextView tv = (TextView) super.getView(position, convertView, parent);
+                tv.setTextColor(0xFFF4F6FA);
+                tv.setTextSize(14f);
+                tv.setPadding((int) (14 * d), (int) (10 * d), (int) (14 * d), (int) (10 * d));
+                tv.setMinHeight((int) (40 * d));
+                return tv;
+            }
+        });
+        lv.setOnItemClickListener(new android.widget.AdapterView.OnItemClickListener() {
+            @Override
+            public void onItemClick(android.widget.AdapterView<?> parent, View view, int which, long id) {
+                dlg.dismiss();
+                SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+                if (which == 0) {
+                    mBokeh.setTheme(BokehBackgroundView.THEME_SPECTRUM);
+                    sp.edit().putInt(KEY_THEME, BokehBackgroundView.THEME_SPECTRUM).commit();
+                } else if (which == 1) {
+                    mBokeh.setTheme(BokehBackgroundView.THEME_CHARCOAL);
+                    sp.edit().putInt(KEY_THEME, BokehBackgroundView.THEME_CHARCOAL).commit();
+                } else if (which == 2) {
+                    mBokeh.setTheme(BokehBackgroundView.THEME_EMERALD);
+                    sp.edit().putInt(KEY_THEME, BokehBackgroundView.THEME_EMERALD).commit();
+                } else if (which == 3) {
+                    openCarousel(210f);
+                } else if (which == 4) {
+                    openLeapOverview();
+                } else if (which == 5) {
+                    launchSenseLockscreen();
+                } else if (which == 6) {
+                    boolean show = mSoftNavBar.getVisibility() != View.VISIBLE;
+                    mSoftNavBar.setVisibility(show ? View.VISIBLE : View.GONE);
+                    sp.edit().putBoolean(KEY_SOFT_NAV, show).commit();
+                } else if (which == 7) {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_SETTINGS));
+                    } catch (Exception ignored) {}
                 }
-            })
-            .show();
+            }
+        });
+        root.addView(lv, new LinearLayout.LayoutParams(
+            (int) (286 * d), (int) (280 * d)));
+
+        Button cancel = new Button(this);
+        cancel.setText("Cancel");
+        cancel.setTextColor(0xFFFFFFFF);
+        cancel.setTextSize(13.5f);
+        GradientDrawable btnN = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] { 0xFF525862, 0xFF282C33 });
+        btnN.setCornerRadius(6f * d);
+        btnN.setStroke((int) Math.max(1f, 1f * d), 0xFF7B8390);
+        GradientDrawable btnP = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] { 0xFFA2EA28, 0xFF7FB118 });
+        btnP.setCornerRadius(6f * d);
+        btnP.setStroke((int) Math.max(1f, 1f * d), 0xFFD0F7A7);
+        android.graphics.drawable.StateListDrawable btnSel = new android.graphics.drawable.StateListDrawable();
+        btnSel.addState(new int[] { android.R.attr.state_pressed }, btnP);
+        btnSel.addState(new int[] {}, btnN);
+        cancel.setBackgroundDrawable(btnSel);
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dlg.dismiss(); }
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, (int) (38 * d));
+        clp.setMargins((int) (10 * d), (int) (6 * d), (int) (10 * d), (int) (10 * d));
+        root.addView(cancel, clp);
+
+        dlg.setContentView(root);
+        dlg.show();
     }
 }

@@ -95,9 +95,9 @@ public final class BokehBackgroundView extends View {
         c.drawRect(0, 0, pw, h, p);
 
         if (mTheme == THEME_SPECTRUM) {
-            // Warm violet-magenta lower-mid bloom characteristic of the Sense live wallpaper
-            p.setShader(new RadialGradient(pw * 0.48f, h * 0.68f, pw * 0.45f,
-                0x68882CA8, 0x00882CA8, Shader.TileMode.CLAMP));
+            // Warm violet-magenta & coral lower-mid bloom characteristic of the Sense live wallpaper
+            p.setShader(new RadialGradient(pw * 0.45f, h * 0.70f, pw * 0.46f,
+                0x74C02878, 0x00C02878, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, pw, h, p);
         }
 
@@ -120,6 +120,29 @@ public final class BokehBackgroundView extends View {
             p.setShader(new RadialGradient(cx, cy, r,
                 new int[] { inner, inner, outer },
                 new float[] { 0f, 0.72f, 1f }, Shader.TileMode.CLAMP));
+            c.drawCircle(cx, cy, r, p);
+        }
+
+        float[][] edgeRings = {
+            { 0.18f, 0.22f, 0.16f, 0x3688CCFF },
+            { 0.44f, 0.32f, 0.19f, 0x32A8F078 },
+            { 0.72f, 0.26f, 0.17f, 0x36FFC460 },
+            { 0.32f, 0.64f, 0.14f, 0x3270B8FF },
+            { 0.60f, 0.72f, 0.15f, 0x36FFA860 },
+            { 0.46f, 0.78f, 0.11f, 0x32FF78C0 },
+        };
+        for (int i = 0; i < edgeRings.length; i++) {
+            float[] er = edgeRings[i];
+            float cx = er[0] * pw, cy = er[1] * h, r = er[2] * minDim;
+            int col = (int) er[3];
+            if (mTheme == THEME_CHARCOAL) col = (col & 0xFF000000) | 0x0090ACC8;
+            else if (mTheme == THEME_EMERALD) col = (col & 0xFF000000) | 0x008AF060;
+            int faint = (col & 0x00FFFFFF) | 0x10000000;
+            int zero = col & 0x00FFFFFF;
+            p.setColor(0xFFFFFFFF);
+            p.setShader(new RadialGradient(cx, cy, r,
+                new int[] { faint, faint, col, zero },
+                new float[] { 0f, 0.80f, 0.93f, 1f }, Shader.TileMode.CLAMP));
             c.drawCircle(cx, cy, r, p);
         }
         p.setShader(null);

@@ -65,7 +65,7 @@ public final class AppDrawerView extends LinearLayout {
         header.setPadding((int) (12 * d), (int) (6 * d), (int) (10 * d), (int) (6 * d));
         GradientDrawable hdrBg = new GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[] { 0xFF4E5560, 0xFF1E2228 });
+            new int[] { 0xFF5A616C, 0xFF333840, 0xFF1A1D22 });
         header.setBackgroundDrawable(hdrBg);
 
         TextView title = new TextView(context);
@@ -81,10 +81,18 @@ public final class AppDrawerView extends LinearLayout {
         closeBtn.setTextColor(Color.WHITE);
         GradientDrawable btnBg = new GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[] { 0xFF565E6A, 0xFF262B32 });
+            new int[] { 0xFF5E6672, 0xFF282D34 });
         btnBg.setCornerRadius(4f * d);
-        btnBg.setStroke(1, 0x889AA2AE);
-        closeBtn.setBackgroundDrawable(btnBg);
+        btnBg.setStroke(1, 0x99A4ACB8);
+        GradientDrawable btnPressed = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] { 0xFFA2EA28, 0xFF7FB118 });
+        btnPressed.setCornerRadius(4f * d);
+        btnPressed.setStroke(1, 0xFFD0F7A7);
+        android.graphics.drawable.StateListDrawable btnSel = new android.graphics.drawable.StateListDrawable();
+        btnSel.addState(new int[] { android.R.attr.state_pressed }, btnPressed);
+        btnSel.addState(new int[] {}, btnBg);
+        closeBtn.setBackgroundDrawable(btnSel);
         closeBtn.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) {
                 if (mListener != null) mListener.onCloseDrawer();
@@ -157,12 +165,19 @@ public final class AppDrawerView extends LinearLayout {
     private void updateTabStyles() {
         for (int i = 0; i < 3; i++) {
             boolean active = (i == mTab);
-            GradientDrawable gd = new GradientDrawable(
+            GradientDrawable topAccent = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                active ? new int[] { 0xFF94DC20, 0xFF7FB118, 0xFF4B7A00 }
-                       : new int[] { 0xFF282D34, 0xFF14171C });
-            gd.setStroke(1, active ? 0xFFD0F7A7 : 0xFF080A0D);
-            mTabs[i].setBackgroundDrawable(gd);
+                active ? new int[] { 0xFFD0F7A7, 0xFF7FB118 }
+                       : new int[] { 0x20FFFFFF, 0x00FFFFFF });
+            GradientDrawable base = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                active ? new int[] { 0xFF525862, 0xFF282C34 }
+                       : new int[] { 0xFF2A2F36, 0xFF13161A });
+            base.setStroke(1, active ? 0xFF7FB118 : 0xFF080A0D);
+            android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[] { base, topAccent });
+            ld.setLayerInset(1, 0, 0, 0, 44);
+            mTabs[i].setBackgroundDrawable(ld);
             mTabs[i].setTextColor(active ? 0xFFFFFFFF : 0xFFB8C0C8);
         }
     }

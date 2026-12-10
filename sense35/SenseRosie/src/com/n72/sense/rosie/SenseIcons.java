@@ -1,5 +1,6 @@
 package com.n72.sense.rosie;
 
+import java.util.Calendar;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -113,13 +114,14 @@ public final class SenseIcons {
         c.drawRoundRect(new RectF(l + s * 0.12f, t - s * 0.05f, l + s * 0.20f, t + s * 0.10f), 2f, 2f, p);
         c.drawRoundRect(new RectF(r - s * 0.20f, t - s * 0.05f, r - s * 0.12f, t + s * 0.10f), 2f, 2f, p);
 
-        // Crisp "3" numeral matching tear-off Sense calendar aesthetic
+        // Crisp live day-of-month numeral matching tear-off Sense calendar aesthetic
+        int day = Calendar.getInstance().get(Calendar.DAY_OF_MONTH);
         p.setColor(0xFF1B5CA8);
         p.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         p.setTextAlign(Paint.Align.CENTER);
         p.setTextSize(s * 0.36f);
         Paint.FontMetrics fm = p.getFontMetrics();
-        c.drawText("3", s * 0.50f, s * 0.61f - (fm.ascent + fm.descent) * 0.5f, p);
+        c.drawText(String.valueOf(day), s * 0.50f, s * 0.61f - (fm.ascent + fm.descent) * 0.5f, p);
         c.restore();
     }
 

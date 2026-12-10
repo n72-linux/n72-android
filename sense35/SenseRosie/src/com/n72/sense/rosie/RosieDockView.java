@@ -99,14 +99,14 @@ public final class RosieDockView extends View {
     }
 
     private void renderDock(Canvas c, int w, int h, float d, int pressedZone) {
-        float sideY = h * 0.34f;
-        float peakCtrlY = -h * 0.18f; // apex around h * 0.08f
-        float innerSideY = sideY + 7f * d;
-        float innerPeakCtrlY = peakCtrlY + 7f * d;
-        float sepL = w * 0.24f;
-        float sepR = w * 0.76f;
+        float sideY = h * 0.36f;
+        float peakCtrlY = -h * 0.22f;
+        float innerSideY = sideY + 6.5f * d;
+        float innerPeakCtrlY = peakCtrlY + 6.5f * d;
+        float sepL = w * 0.23f;
+        float sepR = w * 0.77f;
 
-        // 1) Outer brushed metallic arch bezel
+        // 1) Outer sweeping brushed-chrome metallic arch bezel
         Path outerArch = new Path();
         outerArch.moveTo(0, sideY);
         outerArch.quadTo(w * 0.5f, peakCtrlY, w, sideY);
@@ -119,73 +119,68 @@ public final class RosieDockView extends View {
         outerRim.quadTo(w * 0.5f, peakCtrlY, w, sideY);
 
         mPaint.setStyle(Paint.Style.STROKE);
-        mPaint.setStrokeWidth(5f * d);
+        mPaint.setStrokeWidth(6f * d);
         mPaint.setShader(null);
-        mPaint.setColor(0x48000000);
+        mPaint.setColor(0x52000000);
         c.drawPath(outerRim, mPaint);
 
         mPaint.setStyle(Paint.Style.FILL);
         mPaint.setColor(0xFFFFFFFF);
         mPaint.setShader(new LinearGradient(0, 0, 0, h,
-            new int[] { 0xFFD0D6DE, 0xFF7D8590, 0xFF282C34, 0xFF0E1116 },
-            new float[] { 0f, 0.24f, 0.60f, 1f }, Shader.TileMode.CLAMP));
+            new int[] { 0xFFE2E6EC, 0xFF8C94A0, 0xFF343A44, 0xFF101318 },
+            new float[] { 0f, 0.22f, 0.58f, 1f }, Shader.TileMode.CLAMP));
         c.drawPath(outerArch, mPaint);
         mPaint.setShader(null);
 
         mPaint.setStyle(Paint.Style.STROKE);
-        mPaint.setStrokeWidth(Math.max(1f, 1.3f * d));
-        mPaint.setColor(0xD8F2F6FA);
+        mPaint.setStrokeWidth(Math.max(1f, 1.4f * d));
+        mPaint.setColor(0xE8F6F9FC);
         c.drawPath(outerRim, mPaint);
         mPaint.setStyle(Paint.Style.FILL);
 
-        // 2) Recessed curved dark-glass segmented tray flush inside chrome arch
+        // 2) Three sculpted dark-glass inset capsules inside brushed-chrome dock arch
         float padX = 6f * d;
+        float gapX = 2.5f * d;
         float botY = h - 4f * d;
-        Path innerTray = new Path();
-        innerTray.moveTo(padX, archY(padX, w, innerSideY, innerPeakCtrlY));
-        innerTray.quadTo(w * 0.5f, innerPeakCtrlY, w - padX, archY(w - padX, w, innerSideY, innerPeakCtrlY));
-        innerTray.lineTo(w - padX, botY);
-        innerTray.lineTo(padX, botY);
-        innerTray.close();
+        float[][] segs = {
+            { padX, sepL - gapX },
+            { sepL + gapX, sepR - gapX },
+            { sepR + gapX, w - padX },
+        };
+        for (int i = 0; i < 3; i++) {
+            float sx0 = segs[i][0];
+            float sx1 = segs[i][1];
+            float smid = (sx0 + sx1) * 0.5f;
+            Path segPath = new Path();
+            segPath.moveTo(sx0, archY(sx0, w, innerSideY, innerPeakCtrlY));
+            segPath.quadTo(smid, archY(smid, w, innerSideY, innerPeakCtrlY) - (i == 1 ? 6f * d : 1.5f * d),
+                sx1, archY(sx1, w, innerSideY, innerPeakCtrlY));
+            segPath.lineTo(sx1, botY);
+            segPath.lineTo(sx0, botY);
+            segPath.close();
 
-        c.save();
-        c.clipPath(innerTray);
-
-        // Dark-glass rest fill across whole inner tray
-        mPaint.setColor(0xFFFFFFFF);
-        mPaint.setShader(new LinearGradient(0, innerSideY - 6f * d, 0, botY,
-            new int[] { 0xFF545B66, 0xFF2B3038, 0xFF14181E, 0xFF20252D },
-            new float[] { 0f, 0.44f, 0.52f, 1f }, Shader.TileMode.CLAMP));
-        c.drawRect(padX, 0, w - padX, botY, mPaint);
-        mPaint.setShader(null);
-
-        // Highlight active pressed zone with HTC Sense green (#FF7FB118)
-        if (pressedZone >= 0) {
-            float x0 = (pressedZone == 0) ? padX : (pressedZone == 1 ? sepL : sepR);
-            float x1 = (pressedZone == 0) ? sepL : (pressedZone == 1 ? sepR : w - padX);
+            c.save();
+            c.clipPath(segPath);
             mPaint.setColor(0xFFFFFFFF);
-            mPaint.setShader(new LinearGradient(0, 0, 0, botY,
-                0xFF9AE624, 0xFF5A9206, Shader.TileMode.CLAMP));
-            c.drawRect(x0, 0, x1, botY, mPaint);
+            if (pressedZone == i) {
+                mPaint.setShader(new LinearGradient(0, 0, 0, botY,
+                    new int[] { 0xFFA2EA28, 0xFF7FB118, 0xFF4D7706 },
+                    new float[] { 0f, 0.55f, 1f }, Shader.TileMode.CLAMP));
+            } else {
+                mPaint.setShader(new LinearGradient(0, innerSideY - 6f * d, 0, botY,
+                    new int[] { 0xFF565D68, 0xFF282D35, 0xFF101318, 0xFF1B2027 },
+                    new float[] { 0f, 0.44f, 0.54f, 1f }, Shader.TileMode.CLAMP));
+            }
+            c.drawRect(sx0, 0, sx1, botY, mPaint);
             mPaint.setShader(null);
+            c.restore();
+
+            mPaint.setStyle(Paint.Style.STROKE);
+            mPaint.setStrokeWidth(Math.max(1f, 1.1f * d));
+            mPaint.setColor(pressedZone == i ? 0xFFD0F7A7 : 0x88A6B0BC);
+            c.drawPath(segPath, mPaint);
+            mPaint.setStyle(Paint.Style.FILL);
         }
-
-        // Etched vertical dividers between left | center | right flush segments
-        mPaint.setColor(0xFF0A0C10);
-        c.drawRect(sepL - 1f, 0, sepL + 0.8f * d, botY, mPaint);
-        c.drawRect(sepR - 1f, 0, sepR + 0.8f * d, botY, mPaint);
-        mPaint.setColor(0x44FFFFFF);
-        c.drawRect(sepL + 0.8f * d, 0, sepL + 1.6f * d, botY, mPaint);
-        c.drawRect(sepR + 0.8f * d, 0, sepR + 1.6f * d, botY, mPaint);
-
-        c.restore();
-
-        // Crisp inner bevel rim around recessed tray
-        mPaint.setStyle(Paint.Style.STROKE);
-        mPaint.setStrokeWidth(Math.max(1f, 1f * d));
-        mPaint.setColor(0x88A8B2BE);
-        c.drawPath(innerTray, mPaint);
-        mPaint.setStyle(Paint.Style.FILL);
 
         // 3) Glyphs matching EVO 4G photo:
         // Left: Circled up-chevron (All Apps)

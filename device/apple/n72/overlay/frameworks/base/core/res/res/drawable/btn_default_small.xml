@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Clean-room Sense 3.5 small button states -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <gradient
+                android:startColor="#ffa4ee2b"
+                android:centerColor="#ff7fb118"
+                android:endColor="#ff537d08"
+                android:angle="270" />
+            <stroke android:width="1dp" android:color="#ffd0f7a7" />
+            <corners android:radius="3.5dp" />
+            <padding android:left="6dp" android:top="4dp" android:right="6dp" android:bottom="4dp" />
+        </shape>
+    </item>
+    <item android:state_focused="true" android:state_enabled="true">
+        <shape android:shape="rectangle">
+            <gradient
+                android:startColor="#ff95d424"
+                android:endColor="#ff4c7007"
+                android:angle="270" />
+            <stroke android:width="1dp" android:color="#ffd0f7a7" />
+            <corners android:radius="3.5dp" />
+            <padding android:left="6dp" android:top="4dp" android:right="6dp" android:bottom="4dp" />
+        </shape>
+    </item>
+    <item android:state_enabled="true">
+        <shape android:shape="rectangle">
+            <gradient
+                android:startColor="#ff585e68"
+                android:centerColor="#ff363b42"
+                android:endColor="#ff22262c"
+                android:angle="270" />
+            <stroke android:width="1dp" android:color="#ff7a828e" />
+            <corners android:radius="3.5dp" />
+            <padding android:left="6dp" android:top="4dp" android:right="6dp" android:bottom="4dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#ff26292e" />
+            <stroke android:width="1dp" android:color="#ff444950" />
+            <corners android:radius="3.5dp" />
+            <padding android:left="6dp" android:top="4dp" android:right="6dp" android:bottom="4dp" />
+        </shape>
+    </item>
+</selector>

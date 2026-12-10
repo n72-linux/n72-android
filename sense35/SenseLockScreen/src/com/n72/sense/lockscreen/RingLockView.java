@@ -201,19 +201,46 @@ public final class RingLockView extends View {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         p.setColor(0xFFFFFFFF);
-        p.setShader(new LinearGradient(0, 0, w * 0.75f, h,
-            new int[] { 0xFF0A2478, 0xFF105882, 0xFF288B68, 0xFF8AA830, 0xFF2B3278 },
-            new float[] { 0f, 0.25f, 0.50f, 0.76f, 1f }, Shader.TileMode.CLAMP));
+        p.setShader(new LinearGradient(0, 0, w * 0.85f, h * 0.90f,
+            new int[] { 0xFF092298, 0xFF1048C8, 0xFF1C9E64, 0xFFAAD624, 0xFFE67618 },
+            new float[] { 0f, 0.24f, 0.48f, 0.72f, 1f }, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, p);
 
-        p.setColor(0xFFFFFFFF);
-        p.setShader(new RadialGradient(w * 0.72f, h * 0.28f, w * 0.52f,
-            0x44FFE080, 0x00FFE080, Shader.TileMode.CLAMP));
-        c.drawCircle(w * 0.72f, h * 0.28f, w * 0.52f, p);
-        p.setColor(0xFFFFFFFF);
-        p.setShader(new RadialGradient(w * 0.25f, h * 0.52f, w * 0.45f,
-            0x3660E8B8, 0x0060E8B8, Shader.TileMode.CLAMP));
-        c.drawCircle(w * 0.25f, h * 0.52f, w * 0.45f, p);
+        p.setShader(new RadialGradient(w * 0.45f, h * 0.68f, w * 0.55f,
+            0x72C02878, 0x00C02878, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, w, h, p);
+
+        float minDim = Math.min(w, h);
+        float[][] discs = {
+            { 0.16f, 0.24f, 0.22f, 0x3860A8FF },
+            { 0.72f, 0.28f, 0.22f, 0x40FFC860 },
+            { 0.34f, 0.54f, 0.18f, 0x3460E8C8 },
+            { 0.64f, 0.60f, 0.17f, 0x3CFFA870 },
+            { 0.46f, 0.74f, 0.14f, 0x34FF78D0 },
+        };
+        for (int i = 0; i < discs.length; i++) {
+            float[] db = discs[i];
+            int col = (int) db[3];
+            p.setColor(0xFFFFFFFF);
+            p.setShader(new RadialGradient(db[0] * w, db[1] * h, db[2] * minDim,
+                new int[] { col, col, col & 0x00FFFFFF },
+                new float[] { 0f, 0.72f, 1f }, Shader.TileMode.CLAMP));
+            c.drawCircle(db[0] * w, db[1] * h, db[2] * minDim, p);
+        }
+        float[][] rings = {
+            { 0.20f, 0.26f, 0.15f, 0x3688CCFF },
+            { 0.70f, 0.32f, 0.16f, 0x36FFC460 },
+            { 0.36f, 0.62f, 0.14f, 0x3280F098 },
+        };
+        for (int i = 0; i < rings.length; i++) {
+            float[] rb = rings[i];
+            int col = (int) rb[3];
+            int faint = (col & 0x00FFFFFF) | 0x10000000;
+            p.setShader(new RadialGradient(rb[0] * w, rb[1] * h, rb[2] * minDim,
+                new int[] { faint, faint, col, col & 0x00FFFFFF },
+                new float[] { 0f, 0.80f, 0.93f, 1f }, Shader.TileMode.CLAMP));
+            c.drawCircle(rb[0] * w, rb[1] * h, rb[2] * minDim, p);
+        }
         p.setShader(null);
 
         // Two-tone curved bottom navbar matching lockscreen_navbar.png (320x56dp)
@@ -369,69 +396,91 @@ public final class RingLockView extends View {
         String ampm = is24 ? "" : (cal.get(Calendar.AM_PM) == Calendar.AM ? "AM" : "PM");
         String date = new SimpleDateFormat("EEE, MMM d", Locale.US).format(cal.getTime());
 
-        float pad = 18f * d;
+        float pad = 16f * d;
         float gap = 10f * d;
         float cw = (w - 2f * pad - gap) * 0.5f;
-        float ch = 92f * d;
-        float top = 22f * d;
+        float ch = 96f * d;
+        float top = 26f * d;
+
+        // Smoked-glass header strip behind carrier label and date bar
+        mRect.set(10f * d, top + 12f * d, w - 10f * d, top + ch + 38f * d);
+        mPaint.setShader(new LinearGradient(0, mRect.top, 0, mRect.bottom,
+            new int[] { 0x805A606A, 0xA8181C22, 0xC80C0F14 },
+            new float[] { 0f, 0.45f, 1f }, Shader.TileMode.CLAMP));
+        canvas.drawRoundRect(mRect, 9f * d, 9f * d, mPaint);
+        mPaint.setShader(null);
+        mPaint.setStyle(Paint.Style.STROKE);
+        mPaint.setStrokeWidth(Math.max(1f, 1f * d));
+        mPaint.setColor(0x48FFFFFF);
+        canvas.drawRoundRect(mRect, 9f * d, 9f * d, mPaint);
+        mPaint.setStyle(Paint.Style.FILL);
+
+        mTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
+        mTextPaint.setTextAlign(Paint.Align.CENTER);
+        mTextPaint.setTextSize(11f * d);
+        mTextPaint.setColor(0xFFE6ECF4);
+        mTextPaint.setShadowLayer(1.2f * d, 0f, 1f * d, 0xDD000000);
+        canvas.drawText("iPod touch", w * 0.5f, 16f * d, mTextPaint);
+        mTextPaint.setShadowLayer(0f, 0f, 0f, 0);
 
         drawMiniCard(canvas, pad, top, cw, ch, hStr, ampm, d);
         drawMiniCard(canvas, pad + cw + gap, top, cw, ch, mStr, "", d);
 
-        mRect.set(pad, top + ch + 6f * d, w - pad, top + ch + 34f * d);
-        mPaint.setShader(null);
-        mPaint.setColor(0xC814181E);
-        canvas.drawRoundRect(mRect, 7f * d, 7f * d, mPaint);
         mTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
         mTextPaint.setTextAlign(Paint.Align.CENTER);
-        mTextPaint.setTextSize(12.5f * d);
+        mTextPaint.setTextSize(12f * d);
         mTextPaint.setColor(0xFFFFFFFF);
-        canvas.drawText(date + "  \u00B7  15\u00B0 Mostly Cloudy", w * 0.5f, top + ch + 24f * d, mTextPaint);
+        mTextPaint.setShadowLayer(1.2f * d, 0f, 1f * d, 0xDD000000);
+        canvas.drawText(date + "  \u00B7  15\u00B0 Mostly Cloudy", w * 0.5f, top + ch + 25f * d, mTextPaint);
+        mTextPaint.setShadowLayer(0f, 0f, 0f, 0);
     }
 
     private void drawMiniCard(Canvas canvas, float x, float y, float w, float h, String txt, String tag, float d) {
         mRect.set(x, y, x + w, y + h);
         mPaint.setShader(null);
-        mPaint.setColor(0xFFB0B6BE);
-        canvas.drawRoundRect(new RectF(x, y + 2.5f * d, x + w, y + h + 2.5f * d), 8f * d, 8f * d, mPaint);
+        mPaint.setColor(0x50000000);
+        canvas.drawRoundRect(new RectF(x + 1f * d, y + 3f * d, x + w + 1f * d, y + h + 3.5f * d), 8f * d, 8f * d, mPaint);
+        mPaint.setColor(0xFFB4BAC2);
+        canvas.drawRoundRect(new RectF(x, y + 2f * d, x + w, y + h + 2f * d), 8f * d, 8f * d, mPaint);
 
         mPaint.setColor(0xFFFFFFFF);
         mPaint.setShader(new LinearGradient(0, y, 0, y + h,
-            new int[] { 0xFFFCFCFC, 0xFFE8ECEF, 0xFFFFFFFF, 0xFFDADADA },
+            new int[] { 0xFFFCFCFC, 0xFFE6EAEE, 0xFFFFFFFF, 0xFFD4D8DF },
             new float[] { 0f, 0.49f, 0.51f, 1f }, Shader.TileMode.CLAMP));
         canvas.drawRoundRect(mRect, 8f * d, 8f * d, mPaint);
         mPaint.setShader(null);
 
-        mTextPaint.setTypeface(Typeface.DEFAULT);
-        mTextPaint.setTextSize(h * 0.78f);
+        mTextPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
+        mTextPaint.setStyle(Paint.Style.FILL_AND_STROKE);
+        mTextPaint.setStrokeWidth(1.3f * d);
+        mTextPaint.setTextScaleX(0.86f);
+        mTextPaint.setTextSize(h * 0.80f);
         mTextPaint.setTextAlign(Paint.Align.CENTER);
         mTextPaint.setColor(0xFF14181E);
         Paint.FontMetrics fm = mTextPaint.getFontMetrics();
         canvas.drawText(txt, x + w * 0.5f, y + h * 0.5f - (fm.ascent + fm.descent) * 0.5f, mTextPaint);
+        mTextPaint.setStyle(Paint.Style.FILL);
+        mTextPaint.setTextScaleX(1f);
 
         if (tag.length() > 0) {
-            mTextPaint.setTextSize(10f * d);
+            mTextPaint.setTextSize(9.5f * d);
             mTextPaint.setTextAlign(Paint.Align.LEFT);
             canvas.drawText(tag, x + 6f * d, y + h - 7f * d, mTextPaint);
         }
-        mPaint.setColor(0xFF404650);
-        canvas.drawRect(x + 2f * d, y + h * 0.5f - 0.8f * d, x + w - 2f * d, y + h * 0.5f + 0.8f * d, mPaint);
+        mPaint.setColor(0x99383E46);
+        canvas.drawRect(x + 1f, y + h * 0.5f - 0.5f * d, x + w - 1f, y + h * 0.5f + 0.3f * d, mPaint);
+        mPaint.setColor(0xCCFFFFFF);
+        canvas.drawRect(x + 1f, y + h * 0.5f + 0.3f * d, x + w - 1f, y + h * 0.5f + 0.9f * d, mPaint);
     }
 
     private void drawShortcutOrb(Canvas canvas, float cx, float cy, int idx, String label, int col, float d) {
         float r = 21f * d;
         mPaint.setShader(null);
-        mPaint.setColor(0x66000000);
-        canvas.drawCircle(cx, cy + 2f * d, r + 1.5f * d, mPaint);
+        mPaint.setColor(0x70000000);
+        canvas.drawCircle(cx, cy + 2.5f * d, r + 2f * d, mPaint);
         mPaint.setColor(0xFFFFFFFF);
-        mPaint.setShader(new LinearGradient(0, cy - r, 0, cy + r, col, 0xFF181C24, Shader.TileMode.CLAMP));
-        canvas.drawCircle(cx, cy, r, mPaint);
-        mPaint.setShader(null);
-        mPaint.setStyle(Paint.Style.STROKE);
-        mPaint.setStrokeWidth(1.4f * d);
-        mPaint.setColor(0xCCFFFFFF);
-        canvas.drawCircle(cx, cy, r, mPaint);
-        mPaint.setStyle(Paint.Style.FILL);
+        mPaint.setShader(new LinearGradient(0, cy - r, 0, cy + r, col, 0xFF12161D, Shader.TileMode.CLAMP));
+        cCircleWithGloss(canvas, cx, cy, r, d);
 
         // Crisp white shortcut glyph inside orb
         mPaint.setColor(0xFFF6F8FA);
@@ -481,6 +530,26 @@ public final class RingLockView extends View {
         mTextPaint.setTextAlign(Paint.Align.CENTER);
         mTextPaint.setTextSize(10f * d);
         mTextPaint.setColor(0xFFFFFFFF);
+        mTextPaint.setShadowLayer(1.2f * d, 0f, 1f * d, 0xDD000000);
         canvas.drawText(label, cx, cy + r + 13f * d, mTextPaint);
+        mTextPaint.setShadowLayer(0f, 0f, 0f, 0);
+    }
+
+    private void cCircleWithGloss(Canvas canvas, float cx, float cy, float r, float d) {
+        canvas.drawCircle(cx, cy, r, mPaint);
+        mPaint.setShader(null);
+        canvas.save();
+        Path orbClip = new Path();
+        orbClip.addCircle(cx, cy, r - 1f, Path.Direction.CW);
+        canvas.clipPath(orbClip);
+        mPaint.setShader(new LinearGradient(0, cy - r, 0, cy, 0x60FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+        canvas.drawRect(cx - r, cy - r, cx + r, cy, mPaint);
+        mPaint.setShader(null);
+        canvas.restore();
+        mPaint.setStyle(Paint.Style.STROKE);
+        mPaint.setStrokeWidth(1.4f * d);
+        mPaint.setColor(0xD8FFFFFF);
+        canvas.drawCircle(cx, cy, r, mPaint);
+        mPaint.setStyle(Paint.Style.FILL);
     }
 }

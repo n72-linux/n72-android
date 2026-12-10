@@ -132,12 +132,17 @@ public final class CoverFlowView extends View {
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
 
-        // Dark reflective Sense stage
+        // Dark reflective Sense stage + center floor spotlight
         mPaint.setColor(0xFFFFFFFF);
         mPaint.setShader(new LinearGradient(0, 0, 0, h,
-            new int[] { 0xFF151920, 0xFF0A0D12, 0xFF06080B },
+            new int[] { 0xFF181D26, 0xFF0A0D12, 0xFF050709 },
             null, Shader.TileMode.CLAMP));
         canvas.drawRect(0, 0, w, h, mPaint);
+        mPaint.setShader(new android.graphics.RadialGradient(w * 0.5f, h * 0.72f, w * 0.48f,
+            0x44687484, 0x00000000, Shader.TileMode.CLAMP));
+        canvas.drawRect(0, h * 0.45f, w, h, mPaint);
+        mPaint.setColor(0x28A8B4C4);
+        canvas.drawRect(0, h * 0.69f, w, h * 0.69f + 1f, mPaint);
         mPaint.setShader(null);
 
         if (mTracks == null || mTracks.isEmpty()) {

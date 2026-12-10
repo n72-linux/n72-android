@@ -262,7 +262,7 @@ public final class FlipClockWeatherView extends View {
         // Single translucent smoked-glass clock_add_weather_base (no heavy inner black box)
         float baseLeft = Math.round(w * 0.031f);
         float baseRight = w - baseLeft;
-        float baseTop = Math.max(18f * d, h * 0.13f);
+        float baseTop = Math.max(22f * d, h * 0.16f);
         float baseBot = h - 4f * d;
         float r = 9f * d;
 
@@ -303,53 +303,56 @@ public final class FlipClockWeatherView extends View {
         float baseBot = h - 4f * d;
 
         // Flip cards occupy top ~63% of widget height cleanly inside smoked housing
-        float cardPadX = Math.round(w * 0.088f);
-        float gap = Math.round(14f * d);
-        float cardTop = 5f * d;
-        float cardH = Math.min(112f * d, Math.max(76f * d, h * 0.61f));
+        float cardPadX = Math.round(w * 0.068f);
+        float gap = Math.round(10f * d);
+        float cardTop = 4f * d;
+        float cardH = Math.min(116f * d, Math.max(82f * d, h * 0.625f));
         float cardW = (w - 2f * cardPadX - gap) * 0.5f;
 
         drawFlipCard(canvas, cardPadX, cardTop, cardW, cardH, mPrevHour, mCurHour, mFlipHourProg, mAmPm, d);
         drawFlipCard(canvas, cardPadX + cardW + gap, cardTop, cardW, cardH, mPrevMin, mCurMin, mFlipMinProg, "", d);
 
         // Weather text row sits cleanly inside lower dark region of smoked-glass housing
-        float infoTop = cardTop + cardH + 6f * d;
+        float infoTop = cardTop + cardH + 5f * d;
         float textLeft = baseLeft + 11f * d;
         float textRight = baseRight - 11f * d;
 
         mTextPaint.setShader(null);
+        mTextPaint.setStyle(Paint.Style.FILL);
+        mTextPaint.setShadowLayer(1.5f * d, 0f, 1f * d, 0xDD000000);
         mTextPaint.setTypeface(Typeface.SANS_SERIF);
         mTextPaint.setTextScaleX(1f);
 
         mTextPaint.setTextAlign(Paint.Align.LEFT);
         mTextPaint.setColor(0xFFF6F8FA);
-        mTextPaint.setTextSize(12.5f * d);
+        mTextPaint.setTextSize(13f * d);
         canvas.drawText(mCity, textLeft, infoTop + 13f * d, mTextPaint);
 
-        mTextPaint.setColor(0xFFCCD2DA);
+        mTextPaint.setColor(0xFFD0D6DE);
         mTextPaint.setTextSize(10.5f * d);
         canvas.drawText(mCondition, textLeft, infoTop + 28f * d, mTextPaint);
 
         // Right block matching EVO 4G photo: Date at top-right, huge 15° left of stacked H:/L:
         mTextPaint.setTextAlign(Paint.Align.RIGHT);
-        mTextPaint.setColor(0xFFD2D8E0);
+        mTextPaint.setColor(0xFFD6DCE4);
         mTextPaint.setTextSize(10f * d);
         canvas.drawText(mDateStr, textRight, infoTop + 11f * d, mTextPaint);
 
-        mTextPaint.setColor(0xFFCCD2DA);
+        mTextPaint.setColor(0xFFD0D6DE);
         mTextPaint.setTextSize(9.5f * d);
         canvas.drawText(mHigh, textRight, infoTop + 25f * d, mTextPaint);
         canvas.drawText(mLow,  textRight, infoTop + 37f * d, mTextPaint);
 
         mTextPaint.setColor(0xFFFFFFFF);
-        mTextPaint.setTextSize(23f * d);
+        mTextPaint.setTextSize(23.5f * d);
         canvas.drawText(mTemp, textRight - 34f * d, infoTop + 37f * d, mTextPaint);
+        mTextPaint.setShadowLayer(0f, 0f, 0f, 0);
 
         // Organic fluffy cumulus weather cloud overlapping center-bottom card edge
-        int iconSize = Math.round(98f * d);
+        int iconSize = Math.round(104f * d);
         Bitmap wb = ensureWeatherBitmap(iconSize);
         float wx = w * 0.50f - iconSize * 0.50f;
-        float wy = cardTop + cardH - iconSize * 0.34f;
+        float wy = cardTop + cardH - iconSize * 0.36f;
         mPaint.setShader(null);
         mPaint.setColor(0xFFFFFFFF);
         canvas.drawBitmap(wb, wx, wy, mPaint);
@@ -399,10 +402,12 @@ public final class FlipClockWeatherView extends View {
         canvas.drawRoundRect(mRect, r, r, mPaint);
         mPaint.setStyle(Paint.Style.FILL);
 
-        // Signature tall condensed regular-weight HTC Sense digits (flip_5.png metallic tone)
-        float fontSz = h * 0.80f;
+        // Signature tall medium-weight HTC Sense digits (sculpted with subtle stroke)
+        float fontSz = h * 0.81f;
         mTextPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
-        mTextPaint.setTextScaleX(0.84f);
+        mTextPaint.setStyle(Paint.Style.FILL_AND_STROKE);
+        mTextPaint.setStrokeWidth(1.4f * d);
+        mTextPaint.setTextScaleX(0.86f);
         mTextPaint.setTextSize(fontSz);
         mTextPaint.setTextAlign(Paint.Align.CENTER);
         Paint.FontMetrics fm = mTextPaint.getFontMetrics();
@@ -447,6 +452,7 @@ public final class FlipClockWeatherView extends View {
             canvas.drawText(curText, cx, baseline, mTextPaint);
             canvas.restore();
         }
+        mTextPaint.setStyle(Paint.Style.FILL);
         mTextPaint.setTextScaleX(1f);
 
         if (tag.length() > 0) {
@@ -458,12 +464,15 @@ public final class FlipClockWeatherView extends View {
             canvas.drawText(tag, x + 6f * d, y + h - 8f * d, mTextPaint);
         }
 
-        // Crisp 1px horizontal split line (no bulky side hinge tabs)
+        // Crisp 0.5dp horizontal split line + subtle side hinge notches
         mPaint.setShader(null);
-        mPaint.setColor(0x88383E46);
-        canvas.drawRect(x + 1f, y + h * 0.5f - 0.6f * d, x + w - 1f, y + h * 0.5f + 0.4f * d, mPaint);
+        mPaint.setColor(0x99383E46);
+        canvas.drawRect(x + 1f, y + h * 0.5f - 0.5f * d, x + w - 1f, y + h * 0.5f + 0.3f * d, mPaint);
         mPaint.setColor(0xCCFFFFFF);
-        canvas.drawRect(x + 1f, y + h * 0.5f + 0.4f * d, x + w - 1f, y + h * 0.5f + 1.1f * d, mPaint);
+        canvas.drawRect(x + 1f, y + h * 0.5f + 0.3f * d, x + w - 1f, y + h * 0.5f + 0.9f * d, mPaint);
+        mPaint.setColor(0xFF5A6068);
+        canvas.drawRect(x + 0.5f, y + h * 0.5f - 3f * d, x + 3.2f * d, y + h * 0.5f + 3f * d, mPaint);
+        canvas.drawRect(x + w - 3.2f * d, y + h * 0.5f - 3f * d, x + w - 0.5f, y + h * 0.5f + 3f * d, mPaint);
     }
 
     private void drawClippedCardDigit(Canvas canvas, String text, float cx, float baseline,
@@ -509,10 +518,7 @@ public final class FlipClockWeatherView extends View {
             p.setColor(0xFF1C2434);
             c.drawCircle(s * 0.58f, s * 0.38f, s * 0.16f, p);
         } else {
-            if (mCondKind == COND_CLOUDY) {
-                // Subtle golden sun peek behind upper-left just when partially sunny/cloudy
-                draw3DSun(c, p, s * 0.32f, s * 0.34f, s * 0.15f);
-            }
+            // Pure asymmetrical billowy cumulus cloud on Cloudy (matches EVO 4G photo)
             drawCumulusCloud(c, p, s, mCondKind == COND_RAIN);
             if (mCondKind == COND_RAIN) {
                 p.setColor(0xFFFFFFFF);

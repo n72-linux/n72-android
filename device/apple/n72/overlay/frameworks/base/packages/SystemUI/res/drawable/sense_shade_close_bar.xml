@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Clean-room Sense 3.5 glossy charcoal shade drag handle -->
+<!-- Clean-room Sense 3.5 glossy charcoal shade drag handle with triple etched metallic ridges -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#ff0a0c0f" />
+            <solid android:color="#ff080a0d" />
         </shape>
     </item>
-    <item android:top="1px">
+    <item android:top="1px" android:bottom="1px">
         <shape android:shape="rectangle">
             <gradient
-                android:startColor="#ff4d535c"
-                android:centerColor="#ff22262c"
+                android:startColor="#ff505660"
+                android:centerColor="#ff252930"
                 android:endColor="#ff14171c"
                 android:angle="270" />
         </shape>
@@ -20,10 +20,25 @@
             <solid android:color="#40ffffff" />
         </shape>
     </item>
-    <item android:left="136dp" android:right="136dp" android:top="11dp" android:bottom="10dp">
+    <!-- Upper etched grip ridge -->
+    <item android:left="132dp" android:right="132dp" android:top="7dp" android:bottom="15dp">
         <shape android:shape="rectangle">
-            <corners android:radius="2dp" />
-            <solid android:color="#aa9098a4" />
+            <corners android:radius="1dp" />
+            <solid android:color="#99a8b0bc" />
+        </shape>
+    </item>
+    <!-- Center etched grip ridge -->
+    <item android:left="132dp" android:right="132dp" android:top="11dp" android:bottom="11dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="1dp" />
+            <solid android:color="#ccaeb6c2" />
+        </shape>
+    </item>
+    <!-- Lower etched grip ridge -->
+    <item android:left="132dp" android:right="132dp" android:top="15dp" android:bottom="7dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="1dp" />
+            <solid android:color="#8898a0ac" />
         </shape>
     </item>
 </layer-list>

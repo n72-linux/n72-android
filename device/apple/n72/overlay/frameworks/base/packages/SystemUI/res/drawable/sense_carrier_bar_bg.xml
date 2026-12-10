@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Clean-room Sense 3.5 two-step brushed chrome carrier & Clear button strip -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#ff080a0c" />
+        </shape>
+    </item>
+    <item android:top="1px" android:bottom="1px">
+        <shape android:shape="rectangle">
+            <gradient
+                android:startColor="#ff2c3138"
+                android:endColor="#ff16191e"
+                android:angle="270" />
+        </shape>
+    </item>
+    <item android:top="1px" android:bottom="18dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:startColor="#ff686e78"
+                android:endColor="#ff3f444c"
+                android:angle="270" />
+        </shape>
+    </item>
+    <item android:top="1px" android:bottom="35dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#30ffffff" />
+        </shape>
+    </item>
+</layer-list>

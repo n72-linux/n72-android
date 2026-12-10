@@ -70,7 +70,7 @@ public final class WorkspaceView extends ViewGroup {
 
     private void buildPanels(Context ctx) {
         float d = getResources().getDisplayMetrics().density;
-        int iconPx = (int) (46 * d);
+        int iconPx = (int) (48 * d);
 
         // Panel 0: Hardware Status Card
         LinearLayout p0 = makeCardPanel(ctx, "iPod touch 2G (n72) Status");
@@ -109,8 +109,10 @@ public final class WorkspaceView extends ViewGroup {
         LinearLayout p2 = new LinearLayout(ctx);
         p2.setOrientation(LinearLayout.VERTICAL);
         mFlipClock = new FlipClockWeatherView(ctx);
-        p2.addView(mFlipClock, new LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, (int) (176 * d)));
+        LinearLayout.LayoutParams clockLp = new LinearLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, (int) (184 * d));
+        clockLp.topMargin = (int) (4 * d);
+        p2.addView(mFlipClock, clockLp);
 
         LinearLayout grid = new LinearLayout(ctx);
         grid.setOrientation(LinearLayout.VERTICAL);
@@ -213,8 +215,14 @@ public final class WorkspaceView extends ViewGroup {
         hdr.setText(titleText);
         hdr.setTextColor(Color.WHITE);
         hdr.setTextSize(14f);
-        hdr.setPadding((int) (12 * d), (int) (10 * d), (int) (12 * d), (int) (8 * d));
-        hdr.setBackgroundColor(0x55000000);
+        hdr.setShadowLayer(1.5f, 0f, 1f, 0xCC000000);
+        hdr.setPadding((int) (12 * d), (int) (9 * d), (int) (12 * d), (int) (8 * d));
+        GradientDrawable hdrBg = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] { 0xFF4C535E, 0xFF282D34 });
+        float[] radii = new float[] { 9f * d, 9f * d, 9f * d, 9f * d, 0f, 0f, 0f, 0f };
+        hdrBg.setCornerRadii(radii);
+        hdr.setBackgroundDrawable(hdrBg);
         card.addView(hdr);
         return card;
     }
@@ -225,12 +233,21 @@ public final class WorkspaceView extends ViewGroup {
         b.setText(text);
         b.setTextColor(Color.WHITE);
         b.setTextSize(12.5f);
-        GradientDrawable gd = new GradientDrawable(
+        b.setShadowLayer(1.2f, 0f, 1f, 0xBB000000);
+        GradientDrawable normal = new GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[] { 0xFF4C5562, 0xFF282E36 });
-        gd.setCornerRadius(6f * d);
-        gd.setStroke((int) (1 * d), 0x66FFFFFF);
-        b.setBackgroundDrawable(gd);
+            new int[] { 0xFF545C68, 0xFF2D333B, 0xFF1F242A });
+        normal.setCornerRadius(6f * d);
+        normal.setStroke((int) Math.max(1f, 1f * d), 0x889AA4B2);
+        GradientDrawable pressed = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] { 0xFFA2EA28, 0xFF7FB118, 0xFF537C08 });
+        pressed.setCornerRadius(6f * d);
+        pressed.setStroke((int) Math.max(1f, 1.2f * d), 0xFFD0F7A7);
+        android.graphics.drawable.StateListDrawable sld = new android.graphics.drawable.StateListDrawable();
+        sld.addState(new int[] { android.R.attr.state_pressed }, pressed);
+        sld.addState(new int[] {}, normal);
+        b.setBackgroundDrawable(sld);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         lp.setMargins((int) (12 * d), (int) (8 * d), (int) (12 * d), 0);
@@ -245,6 +262,16 @@ public final class WorkspaceView extends ViewGroup {
         box.setGravity(Gravity.CENTER_HORIZONTAL);
         box.setOnClickListener(click);
 
+        GradientDrawable pressTile = new GradientDrawable();
+        pressTile.setColor(0x557FB118);
+        pressTile.setCornerRadius(10f * d);
+        pressTile.setStroke((int) Math.max(1f, 1.2f * d), 0xCCD0F7A7);
+        android.graphics.drawable.StateListDrawable tileSel = new android.graphics.drawable.StateListDrawable();
+        tileSel.addState(new int[] { android.R.attr.state_pressed }, pressTile);
+        tileSel.addState(new int[] {}, new android.graphics.drawable.ColorDrawable(0));
+        box.setBackgroundDrawable(tileSel);
+        box.setPadding((int) (2 * d), (int) (3 * d), (int) (2 * d), (int) (2 * d));
+
         ImageView iv = new ImageView(ctx);
         iv.setImageBitmap(SenseIcons.makeIcon(ctx, iconKind, iconPx));
         box.addView(iv, new LinearLayout.LayoutParams(iconPx, iconPx));
@@ -258,7 +285,8 @@ public final class WorkspaceView extends ViewGroup {
         tv.setShadowLayer(1.2f, 1f, 1f, 0xFF000000);
         tv.setPadding((int) (6 * d), (int) (1 * d), (int) (6 * d), (int) (1.5f * d));
         GradientDrawable pill = new GradientDrawable();
-        pill.setColor(0xB2191919);
+        pill.setColor(0xBC14181E);
+        pill.setStroke(1, 0x38FFFFFF);
         pill.setCornerRadius(8f * d);
         tv.setBackgroundDrawable(pill);
 

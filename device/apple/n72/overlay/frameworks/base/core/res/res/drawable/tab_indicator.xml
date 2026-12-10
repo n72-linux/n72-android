@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Clean-room Sense 3.5 tab indicator (height-independent metallic + #7FB118 active border/tint) -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_selected="true" android:state_pressed="false">
+        <shape android:shape="rectangle">
+            <gradient
+                android:startColor="#ff5d6470"
+                android:centerColor="#ff363c44"
+                android:endColor="#ff1e2228"
+                android:angle="270" />
+            <stroke android:width="1.5dp" android:color="#ff7fb118" />
+        </shape>
+    </item>
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <gradient
+                android:startColor="#ff9ae826"
+                android:centerColor="#ff7fb118"
+                android:endColor="#ff4e7706"
+                android:angle="270" />
+            <stroke android:width="1dp" android:color="#ffd0f7a7" />
+        </shape>
+    </item>
+    <item android:state_focused="true" android:state_pressed="false">
+        <shape android:shape="rectangle">
+            <gradient
+                android:startColor="#ff4a505a"
+                android:endColor="#ff22262c"
+                android:angle="270" />
+            <stroke android:width="1.5dp" android:color="#ffd0f7a7" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:startColor="#ff2e3238"
+                android:endColor="#ff121518"
+                android:angle="270" />
+            <stroke android:width="1px" android:color="#ff000000" />
+        </shape>
+    </item>
+</selector>

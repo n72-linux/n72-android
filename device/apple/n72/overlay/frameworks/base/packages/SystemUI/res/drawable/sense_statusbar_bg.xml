@@ -1,22 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Clean-room Sense 3.5 two-step glossy status bar background (RE: #404040->#222222 over #000000) -->
+<!-- Clean-room Sense 3.5 two-step glossy status bar background -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
             <solid android:color="#ff000000" />
         </shape>
     </item>
-    <item android:bottom="13dp">
+    <item android:top="1px" android:bottom="1px">
         <shape android:shape="rectangle">
             <gradient
-                android:startColor="#ff404040"
-                android:endColor="#ff222222"
+                android:startColor="#ff282c32"
+                android:endColor="#ff0e1013"
                 android:angle="270" />
         </shape>
     </item>
-    <item android:top="24dp">
+    <item android:top="1px" android:bottom="13dp">
         <shape android:shape="rectangle">
-            <solid android:color="#ff101214" />
+            <gradient
+                android:startColor="#ff5e636c"
+                android:endColor="#ff363b42"
+                android:angle="270" />
+        </shape>
+    </item>
+    <item android:bottom="24dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#38ffffff" />
         </shape>
     </item>
 </layer-list>
