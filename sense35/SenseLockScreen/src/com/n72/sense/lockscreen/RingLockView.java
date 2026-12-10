@@ -56,6 +56,12 @@ public final class RingLockView extends View {
     private Bitmap mRingArmedBmp;
     private int mBgW = 0, mBgH = 0, mRingBmpPx = 0;
 
+    private Bitmap mTopClockBmp;
+    private int mTopClockW = 0;
+    private String mTopClockKey = null;
+    private final Bitmap[] mOrbBmps = new Bitmap[4];
+    private float mOrbDensity = 0f;
+
     private final Runnable mClockTick = new Runnable() {
         @Override public void run() {
             invalidate();
@@ -356,8 +362,12 @@ public final class RingLockView extends View {
         mPaint.setColor(0xFFFFFFFF);
         canvas.drawBitmap(mBgBitmap, 0f, 0f, mPaint);
 
-        // Top mini Sense flip clock + date
-        drawTopClock(canvas, w, d);
+        // Top mini Sense flip clock + date (cached per minute -> 1 GPU quad)
+        Bitmap tc = ensureTopClockBitmap(w, d);
+        mPaint.setStyle(Paint.Style.FILL);
+        mPaint.setShader(null);
+        mPaint.setColor(0xFFFFFFFF);
+        canvas.drawBitmap(tc, 0f, 0f, mPaint);
 
         // Expanding unlock waves when dragging ring upward
         if (mDragMode == 1) {
@@ -372,11 +382,14 @@ public final class RingLockView extends View {
             mPaint.setStyle(Paint.Style.FILL);
         }
 
-        // 4 Arc Shortcut Orbs
+        // 4 Arc Shortcut Orbs (pre-cached bitmaps -> 4 GPU quads)
+        ensureOrbBitmaps(d);
+        float orbCx = Math.round(66f * d) * 0.5f;
+        float orbCy = 25f * d;
         for (int i = 0; i < 4; i++) {
             float sx = (mDragMode == 2 && mDragShortcut == i) ? mDragSX : mSlotX[i];
             float sy = (mDragMode == 2 && mDragShortcut == i) ? mDragSY : mSlotY[i];
-            drawShortcutOrb(canvas, sx, sy, i, SHORTCUT_LABELS[i], SHORTCUT_COLORS[i], d);
+            canvas.drawBitmap(mOrbBmps[i], sx - orbCx, sy - orbCy, mPaint);
         }
 
         // Hint label cleanly above the top rim of the resting ring
@@ -395,7 +408,7 @@ public final class RingLockView extends View {
         canvas.drawBitmap(ringBmp, mRingX - ringBmp.getWidth() * 0.5f, mRingY - ringBmp.getHeight() * 0.5f, mPaint);
     }
 
-    private void drawTopClock(Canvas canvas, int w, float d) {
+    private Bitmap ensureTopClockBitmap(int w, float d) {
         Calendar cal = Calendar.getInstance();
         boolean is24 = DateFormat.is24HourFormat(getContext());
         int hr = is24 ? cal.get(Calendar.HOUR_OF_DAY) : cal.get(Calendar.HOUR);
@@ -404,6 +417,39 @@ public final class RingLockView extends View {
         String mStr = String.format(Locale.US, "%02d", cal.get(Calendar.MINUTE));
         String ampm = is24 ? "" : (cal.get(Calendar.AM_PM) == Calendar.AM ? "AM" : "PM");
         String date = new SimpleDateFormat("EEE, MMM d", Locale.US).format(cal.getTime());
+        String key = hStr + ":" + mStr + ":" + ampm + ":" + date;
+
+        int h = Math.round(168f * d);
+        if (mTopClockBmp != null && !mTopClockBmp.isRecycled() && mTopClockW == w && key.equals(mTopClockKey)) {
+            return mTopClockBmp;
+        }
+        if (mTopClockBmp == null || mTopClockBmp.isRecycled() || mTopClockW != w) {
+            if (mTopClockBmp != null) mTopClockBmp.recycle();
+            mTopClockBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            mTopClockW = w;
+        } else {
+            mTopClockBmp.eraseColor(0);
+        }
+        drawTopClock(new Canvas(mTopClockBmp), w, d, hStr, mStr, ampm, date);
+        mTopClockKey = key;
+        return mTopClockBmp;
+    }
+
+    private void ensureOrbBitmaps(float d) {
+        if (mOrbDensity == d && mOrbBmps[0] != null && !mOrbBmps[0].isRecycled()) return;
+        int ow = Math.round(66f * d);
+        int oh = Math.round(66f * d);
+        for (int i = 0; i < 4; i++) {
+            if (mOrbBmps[i] != null) mOrbBmps[i].recycle();
+            mOrbBmps[i] = Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(mOrbBmps[i]);
+            drawShortcutOrb(c, ow * 0.5f, 25f * d, i, SHORTCUT_LABELS[i], SHORTCUT_COLORS[i], d);
+        }
+        mOrbDensity = d;
+    }
+
+    private void drawTopClock(Canvas canvas, int w, float d,
+                              String hStr, String mStr, String ampm, String date) {
 
         float pad = 16f * d;
         float gap = 10f * d;

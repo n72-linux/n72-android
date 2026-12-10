@@ -39,6 +39,8 @@ public final class CoverFlowView extends View {
     private boolean mDragging = false;
     private float mDownX, mLastX;
     private VelocityTracker mTracker;
+    private Bitmap mStageBmp;
+    private int mStageW = 0, mStageH = 0;
 
     private final Runnable mAnim = new Runnable() {
         @Override public void run() {
@@ -126,24 +128,38 @@ public final class CoverFlowView extends View {
         return true;
     }
 
+    private void ensureStageBitmap(int w, int h) {
+        if (mStageBmp != null && !mStageBmp.isRecycled() && mStageW == w && mStageH == h) return;
+        if (mStageBmp != null) mStageBmp.recycle();
+        mStageW = w;
+        mStageH = h;
+        mStageBmp = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
+        Canvas c = new Canvas(mStageBmp);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xFFFFFFFF);
+        p.setShader(new LinearGradient(0, 0, 0, h,
+            new int[] { 0xFF181D26, 0xFF0A0D12, 0xFF050709 },
+            null, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, w, h, p);
+        p.setShader(new android.graphics.RadialGradient(w * 0.5f, h * 0.72f, w * 0.48f,
+            0x44687484, 0x00000000, Shader.TileMode.CLAMP));
+        c.drawRect(0, h * 0.45f, w, h, p);
+        p.setShader(null);
+        p.setColor(0x28A8B4C4);
+        c.drawRect(0, h * 0.69f, w, h * 0.69f + 1f, p);
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         int w = getWidth();
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
 
-        // Dark reflective Sense stage + center floor spotlight
-        mPaint.setColor(0xFFFFFFFF);
-        mPaint.setShader(new LinearGradient(0, 0, 0, h,
-            new int[] { 0xFF181D26, 0xFF0A0D12, 0xFF050709 },
-            null, Shader.TileMode.CLAMP));
-        canvas.drawRect(0, 0, w, h, mPaint);
-        mPaint.setShader(new android.graphics.RadialGradient(w * 0.5f, h * 0.72f, w * 0.48f,
-            0x44687484, 0x00000000, Shader.TileMode.CLAMP));
-        canvas.drawRect(0, h * 0.45f, w, h, mPaint);
-        mPaint.setColor(0x28A8B4C4);
-        canvas.drawRect(0, h * 0.69f, w, h * 0.69f + 1f, mPaint);
+        // Cached dark reflective Sense stage + center floor spotlight
+        ensureStageBitmap(w, h);
         mPaint.setShader(null);
+        mPaint.setColor(0xFFFFFFFF);
+        canvas.drawBitmap(mStageBmp, 0f, 0f, mPaint);
 
         if (mTracks == null || mTracks.isEmpty()) {
             mTextPaint.setColor(0xFF9AA4B0);

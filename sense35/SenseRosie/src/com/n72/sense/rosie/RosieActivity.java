@@ -57,6 +57,8 @@ public final class RosieActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().setFormat(android.graphics.PixelFormat.RGBX_8888);
+        getWindow().setBackgroundDrawable(null);
 
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         float d = getResources().getDisplayMetrics().density;

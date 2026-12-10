@@ -66,6 +66,11 @@ public final class FlipClockWeatherView extends View {
     private Bitmap mHousingBmp;
     private int mHousingW = 0, mHousingH = 0;
 
+    private Bitmap mClockFaceBmp;
+    private Canvas mClockFaceCanvas;
+    private int mClockFaceW = 0, mClockFaceH = 0;
+    private String mClockFaceKey = null;
+
     private final Runnable mTick = new Runnable() {
         @Override public void run() {
             updateClockState(false);
@@ -293,6 +298,31 @@ public final class FlipClockWeatherView extends View {
         if (w <= 0 || h <= 0) return;
 
         float d = getResources().getDisplayMetrics().density;
+        boolean resting = (mFlipHourProg >= 0.99f && mFlipMinProg >= 0.99f);
+        String key = resting ? (mCurHour + ":" + mCurMin + ":" + mAmPm + ":" + mDateStr
+            + ":" + mCondKind + ":" + mCity + ":" + mCondition + ":" + mTemp + ":" + mHigh + ":" + mLow) : null;
+
+        if (mClockFaceBmp == null || mClockFaceBmp.isRecycled() || mClockFaceW != w || mClockFaceH != h) {
+            if (mClockFaceBmp != null) mClockFaceBmp.recycle();
+            mClockFaceBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            mClockFaceCanvas = new Canvas(mClockFaceBmp);
+            mClockFaceW = w;
+            mClockFaceH = h;
+            mClockFaceKey = null;
+        }
+
+        if (!resting || mClockFaceKey == null || !mClockFaceKey.equals(key)) {
+            mClockFaceBmp.eraseColor(0);
+            renderClockFace(mClockFaceCanvas, w, h, d);
+            mClockFaceKey = key;
+        }
+
+        mPaint.setShader(null);
+        mPaint.setColor(0xFFFFFFFF);
+        canvas.drawBitmap(mClockFaceBmp, 0f, 0f, mPaint);
+    }
+
+    private void renderClockFace(Canvas canvas, int w, int h, float d) {
         Bitmap hb = ensureHousingBitmap(w, h, d);
         mPaint.setShader(null);
         mPaint.setColor(0xFFFFFFFF);

@@ -1409,6 +1409,31 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
         paint.getMaskFilter() || paint.getPathEffect() ||
         textPx <= 0.0f || textPx > 96.0f ||
         SkScalarToFloat(paint.getTextScaleX()) <= 0.0f) {
+        SkRect textBounds;
+        const SkRect* boundsPtr = NULL;
+        if (textKind == 0 && textPx > 0.0f && SkScalarToFloat(paint.getTextScaleX()) > 0.0f) {
+            SkScalar adv = paint.measureText(text, byteLength);
+            SkPaint::FontMetrics fm;
+            paint.getFontMetrics(&fm);
+            float pad = 4.0f;
+            if (paint.getStyle() != SkPaint::kFill_Style) {
+                pad += SkScalarToFloat(paint.getStrokeWidth()) + 2.0f;
+            }
+            float ox0 = SkScalarToFloat(x);
+            float oy0 = SkScalarToFloat(y);
+            float advF = SkScalarToFloat(adv);
+            float leftX = ox0;
+            if (paint.getTextAlign() == SkPaint::kCenter_Align) {
+                leftX = ox0 - advF * 0.5f;
+            } else if (paint.getTextAlign() == SkPaint::kRight_Align) {
+                leftX = ox0 - advF;
+            }
+            textBounds.set(SkFloatToScalar(leftX - pad),
+                           SkFloatToScalar(oy0 + SkScalarToFloat(fm.fTop) - pad),
+                           SkFloatToScalar(leftX + advF + pad),
+                           SkFloatToScalar(oy0 + SkScalarToFloat(fm.fBottom) + pad));
+            boundsPtr = &textBounds;
+        }
         FallbackArgs a;
         memset(&a, 0, sizeof(a));
         a.text = text;
@@ -1418,7 +1443,7 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
         a.points = pos;
         a.xpos = xpos;
         runFallback(textKind == 0 ? FB_TEXT : (textKind == 1 ? FB_TEXT_POS : FB_TEXT_POSH),
-                    NULL, &paint, a, 0);
+                    boundsPtr, &paint, a, 0);
         return;
     }
     if (skip) {

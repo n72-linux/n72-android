@@ -37,7 +37,7 @@ public final class RosieDockView extends View {
     private boolean mScrollActive = false;
     private int mPageCount = 5;
     private final Path mTrackPath = new Path();
-    private final Path mThumbPath = new Path();
+    private final float[] mThumbPts = new float[10 * 4];
     private final Runnable mFadeOutRun = new Runnable() {
         @Override public void run() {
             mScrollActive = false;
@@ -254,6 +254,20 @@ public final class RosieDockView extends View {
         mPaint.setColor(0xFFF0F4F8);
         c.drawRect(rcx - arm, rcy - th, rcx + arm, rcy + th, mPaint);
         c.drawRect(rcx - th, rcy - arm, rcx + th, rcy + arm, mPaint);
+
+        // 4) Static subtle curved page-track groove baked into dock rest cache
+        buildArchSegmentPath(mTrackPath, w, sideY, peakCtrlY, 3.5f * d, 0.12f, 0.88f, 16);
+        mPaint.setShader(null);
+        mPaint.setStyle(Paint.Style.STROKE);
+        mPaint.setStrokeCap(Paint.Cap.ROUND);
+        mPaint.setStrokeWidth(3.0f * d);
+        mPaint.setColor(0x2E000000);
+        c.drawPath(mTrackPath, mPaint);
+        mPaint.setStrokeWidth(1.5f * d);
+        mPaint.setColor(0x28FFFFFF);
+        c.drawPath(mTrackPath, mPaint);
+        mPaint.setStyle(Paint.Style.FILL);
+        mPaint.setStrokeCap(Paint.Cap.BUTT);
     }
 
     @Override
@@ -282,34 +296,40 @@ public final class RosieDockView extends View {
 
         float trackStart = 0.12f;
         float trackEnd = 0.88f;
-        buildArchSegmentPath(mTrackPath, w, sideY, peakCtrlY, lift, trackStart, trackEnd, 16);
-
-        mPaint.setShader(null);
-        mPaint.setStyle(Paint.Style.STROKE);
-        mPaint.setStrokeCap(Paint.Cap.ROUND);
-        mPaint.setStrokeWidth(3.2f * d);
-        mPaint.setColor(mScrollActive ? 0x55000000 : 0x2C000000);
-        canvas.drawPath(mTrackPath, mPaint);
-
-        mPaint.setStrokeWidth(1.6f * d);
-        mPaint.setColor(mScrollActive ? 0x48FFFFFF : 0x22FFFFFF);
-        canvas.drawPath(mTrackPath, mPaint);
-
         float span = (trackEnd - trackStart) / mPageCount;
         float startFrac = trackStart + mScrollProg * ((trackEnd - trackStart) - span);
         float endFrac = startFrac + span;
-        buildArchSegmentPath(mThumbPath, w, sideY, peakCtrlY, lift, startFrac, endFrac, 10);
 
-        mPaint.setStrokeWidth(5.5f * d);
+        int segs = 10;
+        float prevX = startFrac * w;
+        float prevY = archY(prevX, w, sideY, peakCtrlY) - lift;
+        for (int i = 0; i < segs; i++) {
+            float frac = startFrac + (endFrac - startFrac) * ((float) (i + 1) / segs);
+            float nx = frac * w;
+            float ny = archY(nx, w, sideY, peakCtrlY) - lift;
+            int k = i * 4;
+            mThumbPts[k]     = prevX;
+            mThumbPts[k + 1] = prevY;
+            mThumbPts[k + 2] = nx;
+            mThumbPts[k + 3] = ny;
+            prevX = nx;
+            prevY = ny;
+        }
+
+        // Emitted via drawLines -> pure GPU batched quads in libn72hwui (0 CPU fallbacks)
+        mPaint.setShader(null);
+        mPaint.setMaskFilter(null);
+        mPaint.setPathEffect(null);
+        mPaint.setStyle(Paint.Style.STROKE);
+        mPaint.setStrokeWidth(5.0f * d);
         mPaint.setColor(mScrollActive ? 0x889CE626 : 0x36FFFFFF);
-        canvas.drawPath(mThumbPath, mPaint);
+        canvas.drawLines(mThumbPts, mPaint);
 
         mPaint.setStrokeWidth(2.6f * d);
-        mPaint.setColor(mScrollActive ? 0xFFF4FFF0 : 0xB8FFFFFF);
-        canvas.drawPath(mThumbPath, mPaint);
+        mPaint.setColor(mScrollActive ? 0xFFF4FFF0 : 0xC0FFFFFF);
+        canvas.drawLines(mThumbPts, mPaint);
 
         mPaint.setStyle(Paint.Style.FILL);
-        mPaint.setStrokeCap(Paint.Cap.BUTT);
     }
 
     private static void buildArchSegmentPath(Path out, int w, float sideY, float peakCtrlY,

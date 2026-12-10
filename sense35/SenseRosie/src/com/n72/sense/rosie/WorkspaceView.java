@@ -257,44 +257,56 @@ public final class WorkspaceView extends ViewGroup {
 
     private View makeShortcutTile(Context ctx, String label, int iconKind, int iconPx, OnClickListener click) {
         float d = getResources().getDisplayMetrics().density;
-        LinearLayout box = new LinearLayout(ctx);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setOnClickListener(click);
+        int tileW = (int) (76 * d);
+        int tileH = iconPx + (int) (24 * d);
 
-        GradientDrawable pressTile = new GradientDrawable();
-        pressTile.setColor(0x557FB118);
-        pressTile.setCornerRadius(10f * d);
-        pressTile.setStroke((int) Math.max(1f, 1.2f * d), 0xCCD0F7A7);
-        android.graphics.drawable.StateListDrawable tileSel = new android.graphics.drawable.StateListDrawable();
-        tileSel.addState(new int[] { android.R.attr.state_pressed }, pressTile);
-        tileSel.addState(new int[] {}, new android.graphics.drawable.ColorDrawable(0));
-        box.setBackgroundDrawable(tileSel);
-        box.setPadding((int) (2 * d), (int) (3 * d), (int) (2 * d), (int) (2 * d));
+        // Pre-bake icon + dark rounded pill + drop-shadowed label once -> 1 GPU quad per tile
+        Bitmap tileBmp = Bitmap.createBitmap(tileW, tileH, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(tileBmp);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
 
-        ImageView iv = new ImageView(ctx);
-        iv.setImageBitmap(SenseIcons.makeIcon(ctx, iconKind, iconPx));
-        box.addView(iv, new LinearLayout.LayoutParams(iconPx, iconPx));
+        Bitmap iconBmp = SenseIcons.makeIcon(ctx, iconKind, iconPx);
+        float ix = (tileW - iconPx) * 0.5f;
+        c.drawBitmap(iconBmp, ix, 2f * d, p);
+        iconBmp.recycle();
 
-        TextView tv = new TextView(ctx);
-        tv.setText(label);
-        tv.setTextColor(0xFFFFFFFF);
-        tv.setTextSize(11.5f);
-        tv.setSingleLine(true);
-        tv.setGravity(Gravity.CENTER);
-        tv.setShadowLayer(1.2f, 1f, 1f, 0xFF000000);
-        tv.setPadding((int) (6 * d), (int) (1 * d), (int) (6 * d), (int) (1.5f * d));
-        GradientDrawable pill = new GradientDrawable();
-        pill.setColor(0xBC14181E);
-        pill.setStroke(1, 0x38FFFFFF);
-        pill.setCornerRadius(8f * d);
-        tv.setBackgroundDrawable(pill);
+        android.graphics.Paint tp = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        tp.setTextSize(11.5f * d);
+        tp.setTextAlign(android.graphics.Paint.Align.CENTER);
+        tp.setTypeface(android.graphics.Typeface.SANS_SERIF);
+        float textW = tp.measureText(label);
+        float pillW = Math.min(tileW - 2f * d, textW + 12f * d);
+        float pillH = 16f * d;
+        float pillTop = 2f * d + iconPx + 2.5f * d;
+        float pillL = (tileW - pillW) * 0.5f;
+        android.graphics.RectF pillR = new android.graphics.RectF(pillL, pillTop, pillL + pillW, pillTop + pillH);
 
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        tlp.topMargin = (int) (3 * d);
-        box.addView(tv, tlp);
-        return box;
+        p.setColor(0xBC14181E);
+        c.drawRoundRect(pillR, 8f * d, 8f * d, p);
+        p.setStyle(android.graphics.Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(1f, 0.8f * d));
+        p.setColor(0x38FFFFFF);
+        c.drawRoundRect(pillR, 8f * d, 8f * d, p);
+        p.setStyle(android.graphics.Paint.Style.FILL);
+
+        android.graphics.Paint.FontMetrics fm = tp.getFontMetrics();
+        float ty = pillTop + pillH * 0.5f - (fm.ascent + fm.descent) * 0.5f;
+        tp.setColor(0xFF000000);
+        c.drawText(label, tileW * 0.5f + 1f, ty + 1f, tp);
+        tp.setColor(0xFFFFFFFF);
+        c.drawText(label, tileW * 0.5f, ty, tp);
+
+        ImageView tile = new ImageView(ctx);
+        tile.setScaleType(ImageView.ScaleType.CENTER);
+        tile.setImageBitmap(tileBmp);
+        tile.setClickable(true);
+        tile.setOnClickListener(click);
+
+        android.graphics.drawable.StateListDrawable sel = new android.graphics.drawable.StateListDrawable();
+        sel.addState(new int[] { android.R.attr.state_pressed }, new android.graphics.drawable.ColorDrawable(0x557FB118));
+        sel.addState(new int[] {}, new android.graphics.drawable.ColorDrawable(0));
+        tile.setBackgroundDrawable(sel);
+        return tile;
     }
 
     private void launchActionOrToast(String action) {
@@ -405,6 +417,19 @@ public final class WorkspaceView extends ViewGroup {
             getChildAt(i).layout(i * w, 0, (i + 1) * w, h);
         }
         scrollTo(mCurrentPage * w, 0);
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        int sx = getScrollX();
+        int w = getWidth();
+        long drawingTime = getDrawingTime();
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (child.getVisibility() != VISIBLE) continue;
+            if (w > 0 && (child.getRight() <= sx || child.getLeft() >= sx + w)) continue;
+            drawChild(canvas, child, drawingTime);
+        }
     }
 
     @Override

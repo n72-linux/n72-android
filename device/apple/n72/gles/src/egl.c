@@ -1143,6 +1143,8 @@ static EGLBoolean make_current_locked(struct egl_display *dp, EGLSurface draw, E
 			return fail(EGL_BAD_ACCESS);
 		if (s->ctx && s->ctx != c && s->ctx != cur_ctx)
 			return fail(EGL_BAD_ACCESS);
+		if (c == cur_ctx && c->draw == s && s->ctx == c)
+			return EGL_TRUE;
 	} else if (draw != EGL_NO_SURFACE || read != EGL_NO_SURFACE) {
 		return fail(EGL_BAD_MATCH);
 	}
@@ -1241,7 +1243,6 @@ EGLAPI EGLBoolean EGLAPIENTRY eglSwapBuffers(EGLDisplay d, EGLSurface surface)
 	if (s->is_android_win) {
 		int preserved = s->swap_behavior == EGL_BUFFER_PRESERVED;
 
-		gl_end_frame(&s->ctx->gl, 0);
 		if (s->need_buffer && n72_android_win_prepare(&s->target) != 0)
 			return fail(EGL_BAD_ALLOC);
 		if (s->cfg->samples > 0 && s->msaa_target.cpu && s->ctx->gl.be && s->ctx->gl.be->ops->resolve_msaa) {

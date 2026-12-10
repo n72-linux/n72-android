@@ -128,8 +128,8 @@ private:
 class N72OpCache {
 public:
     enum {
-        MAX_BYTES = 1536 * 1024,
-        SCRATCH_SLOTS = 8
+        MAX_BYTES = 2560 * 1024,
+        SCRATCH_SLOTS = 16
     };
 
     N72OpCache();
