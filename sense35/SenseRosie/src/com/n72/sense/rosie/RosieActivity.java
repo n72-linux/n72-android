@@ -41,7 +41,6 @@ public final class RosieActivity extends Activity {
     private AppDrawerView mDrawer;
     private LeapOverviewView mLeap;
     private CarouselOverlayView mCarousel;
-    private PageTrackView mPageTrack;
     private LinearLayout mSoftNavBar;
 
     private final BroadcastReceiver mMusicReceiver = new BroadcastReceiver() {
@@ -78,11 +77,11 @@ public final class RosieActivity extends Activity {
             @Override
             public void onScrollProgress(float norm0to1) {
                 mBokeh.setParallax(norm0to1);
-                if (mPageTrack != null) mPageTrack.showWithProgress(norm0to1);
+                if (mDock != null) mDock.setScrollProgress(norm0to1, true);
             }
             @Override
             public void onPageChanged(int page) {
-                if (mPageTrack != null) mPageTrack.showWithProgress(page / 4f);
+                if (mDock != null) mDock.setScrollProgress(page / 4f, true);
             }
             @Override
             public void onFastFlick(float velocityX) {
@@ -108,12 +107,7 @@ public final class RosieActivity extends Activity {
         homeLayer.addView(mWorkspace, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Sense 3.5 page scroll track (auto-hides when idle, appears during swipe)
-        mPageTrack = new PageTrackView(this);
-        homeLayer.addView(mPageTrack, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, (int) (7 * d)));
-
-        // Iconic Curved Metallic Rosie Dock (52dp height)
+        // Iconic Curved Metallic Rosie Dock (58dp height, hosts curved page scroll indicator)
         mDock = new RosieDockView(this);
         mDock.setListener(new RosieDockView.Listener() {
             @Override public void onAppsClicked() { openDrawer(); }
@@ -121,7 +115,7 @@ public final class RosieActivity extends Activity {
             @Override public void onPersonalizeClicked() { showPersonalizeDialog(); }
         });
         homeLayer.addView(mDock, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, (int) (52 * d)));
+            ViewGroup.LayoutParams.MATCH_PARENT, (int) (58 * d)));
 
         // Optional compact Soft Back/Menu pill for single-button convenience
         mSoftNavBar = new LinearLayout(this);
@@ -255,52 +249,6 @@ public final class RosieActivity extends Activity {
         b.setBackgroundColor(0xFF1A1E26);
         b.setPadding(0, 0, 0, 0);
         return b;
-    }
-
-    private static final class PageTrackView extends View {
-        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF mRect = new RectF();
-        private float mProg = 0.5f;
-        private boolean mVisibleTrack = false;
-        private final Runnable mHideRun = new Runnable() {
-            @Override public void run() {
-                mVisibleTrack = false;
-                invalidate();
-            }
-        };
-
-        PageTrackView(Context ctx) { super(ctx); }
-
-        void showWithProgress(float norm0to1) {
-            mProg = Math.max(0f, Math.min(1f, norm0to1));
-            mVisibleTrack = true;
-            removeCallbacks(mHideRun);
-            postDelayed(mHideRun, 650L);
-            invalidate();
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            if (!mVisibleTrack) return;
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            float d = getResources().getDisplayMetrics().density;
-            float trackW = Math.min(w - 24f * d, 250f * d);
-            float trackH = Math.max(2f, 3f * d);
-            float tx = (w - trackW) * 0.5f;
-            float ty = (h - trackH) * 0.5f;
-
-            mPaint.setColor(0x48000000);
-            mRect.set(tx, ty, tx + trackW, ty + trackH);
-            canvas.drawRoundRect(mRect, trackH * 0.5f, trackH * 0.5f, mPaint);
-
-            float thumbW = Math.min(trackW * 0.35f, 26f * d);
-            float thumbX = tx + (trackW - thumbW) * mProg;
-            mPaint.setColor(0xE8FFFFFF);
-            mRect.set(thumbX, ty, thumbX + thumbW, ty + trackH);
-            canvas.drawRoundRect(mRect, trackH * 0.5f, trackH * 0.5f, mPaint);
-        }
     }
 
     private void openDrawer() {

@@ -201,13 +201,22 @@ public final class RingLockView extends View {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         p.setColor(0xFFFFFFFF);
-        p.setShader(new LinearGradient(0, 0, w * 0.85f, h * 0.90f,
-            new int[] { 0xFF092298, 0xFF1048C8, 0xFF1C9E64, 0xFFAAD624, 0xFFE67618 },
-            new float[] { 0f, 0.24f, 0.48f, 0.72f, 1f }, Shader.TileMode.CLAMP));
+        p.setShader(new LinearGradient(0, 0, w, h * 0.78f,
+            new int[] { 0xFF061E98, 0xFF0E42D8, 0xFF148C78, 0xFFE68C14, 0xFFD45210 },
+            new float[] { 0f, 0.34f, 0.56f, 0.82f, 1f }, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, p);
 
-        p.setShader(new RadialGradient(w * 0.45f, h * 0.68f, w * 0.55f,
-            0x72C02878, 0x00C02878, Shader.TileMode.CLAMP));
+        p.setShader(new RadialGradient(w * 0.14f, h * 0.80f, w * 0.58f,
+            0xA0082498, 0x00082498, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, w, h, p);
+        p.setShader(new RadialGradient(w * 0.80f, h * 0.24f, w * 0.45f,
+            0x9080E020, 0x0080E020, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, w, h, p);
+        p.setShader(new RadialGradient(w * 0.86f, h * 0.78f, w * 0.46f,
+            0xB0F07010, 0x00F07010, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, w, h, p);
+        p.setShader(new RadialGradient(w * 0.56f, h * 0.74f, Math.min(w, h) * 0.38f,
+            0x88E03C78, 0x00E03C78, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, p);
 
         float minDim = Math.min(w, h);

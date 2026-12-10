@@ -164,8 +164,10 @@ public final class MusicActivity extends Activity {
         ld.setId(0, android.R.id.background);
         ld.setId(1, android.R.id.progress);
         mSeekBar.setProgressDrawable(ld);
+        int thumbPad = Math.round(12f * d);
+        mSeekBar.setPadding(thumbPad, 0, thumbPad, 0);
         mSeekBar.setThumb(makeSeekThumb(d));
-        mSeekBar.setThumbOffset((int) (10 * d));
+        mSeekBar.setThumbOffset(thumbPad);
         mSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar sb, int prog, boolean fromUser) {
                 if (fromUser && mPlayer != null) mPlayer.seekTo(prog);

@@ -33,12 +33,34 @@ public final class RosieDockView extends View {
     private Bitmap mCachedRest;
     private int mCacheW, mCacheH;
 
+    private float mScrollProg = 0.5f;
+    private boolean mScrollActive = false;
+    private int mPageCount = 5;
+    private final Path mTrackPath = new Path();
+    private final Path mThumbPath = new Path();
+    private final Runnable mFadeOutRun = new Runnable() {
+        @Override public void run() {
+            mScrollActive = false;
+            invalidate();
+        }
+    };
+
     public RosieDockView(Context context) {
         super(context);
     }
 
     public void setListener(Listener listener) {
         mListener = listener;
+    }
+
+    public void setScrollProgress(float norm0to1, boolean userScroll) {
+        mScrollProg = Math.max(0f, Math.min(1f, norm0to1));
+        if (userScroll) {
+            mScrollActive = true;
+            removeCallbacks(mFadeOutRun);
+            postDelayed(mFadeOutRun, 900L);
+        }
+        invalidate();
     }
 
     @Override
@@ -99,10 +121,10 @@ public final class RosieDockView extends View {
     }
 
     private void renderDock(Canvas c, int w, int h, float d, int pressedZone) {
-        float sideY = h * 0.36f;
-        float peakCtrlY = -h * 0.22f;
-        float innerSideY = sideY + 6.5f * d;
-        float innerPeakCtrlY = peakCtrlY + 6.5f * d;
+        float sideY = h * 0.42f;
+        float peakCtrlY = -h * 0.14f;
+        float innerSideY = sideY + 6f * d;
+        float innerPeakCtrlY = peakCtrlY + 6f * d;
         float sepL = w * 0.23f;
         float sepR = w * 0.77f;
 
@@ -127,7 +149,7 @@ public final class RosieDockView extends View {
         mPaint.setStyle(Paint.Style.FILL);
         mPaint.setColor(0xFFFFFFFF);
         mPaint.setShader(new LinearGradient(0, 0, 0, h,
-            new int[] { 0xFFE2E6EC, 0xFF8C94A0, 0xFF343A44, 0xFF101318 },
+            new int[] { 0xFFD8DEE6, 0xFF8A929E, 0xFF30353E, 0xFF101318 },
             new float[] { 0f, 0.22f, 0.58f, 1f }, Shader.TileMode.CLAMP));
         c.drawPath(outerArch, mPaint);
         mPaint.setShader(null);
@@ -138,10 +160,11 @@ public final class RosieDockView extends View {
         c.drawPath(outerRim, mPaint);
         mPaint.setStyle(Paint.Style.FILL);
 
-        // 2) Three sculpted dark-glass inset capsules inside brushed-chrome dock arch
-        float padX = 6f * d;
-        float gapX = 2.5f * d;
-        float botY = h - 4f * d;
+        // 2) Three sculpted dark-glass rounded capsules inset inside brushed-chrome dock arch
+        float padX = 7f * d;
+        float gapX = 3f * d;
+        float botY = h - 4.5f * d;
+        float cr = 5f * d;
         float[][] segs = {
             { padX, sepL - gapX },
             { sepL + gapX, sepR - gapX },
@@ -151,12 +174,19 @@ public final class RosieDockView extends View {
             float sx0 = segs[i][0];
             float sx1 = segs[i][1];
             float smid = (sx0 + sx1) * 0.5f;
+            float yL = archY(sx0, w, innerSideY, innerPeakCtrlY);
+            float yR = archY(sx1, w, innerSideY, innerPeakCtrlY);
+            float yMid = archY(smid, w, innerSideY, innerPeakCtrlY) - (i == 1 ? 4f * d : 1f * d);
+
             Path segPath = new Path();
-            segPath.moveTo(sx0, archY(sx0, w, innerSideY, innerPeakCtrlY));
-            segPath.quadTo(smid, archY(smid, w, innerSideY, innerPeakCtrlY) - (i == 1 ? 6f * d : 1.5f * d),
-                sx1, archY(sx1, w, innerSideY, innerPeakCtrlY));
-            segPath.lineTo(sx1, botY);
-            segPath.lineTo(sx0, botY);
+            segPath.moveTo(sx0, yL + cr);
+            segPath.quadTo(sx0, yL, sx0 + cr, archY(sx0 + cr, w, innerSideY, innerPeakCtrlY));
+            segPath.quadTo(smid, yMid, sx1 - cr, archY(sx1 - cr, w, innerSideY, innerPeakCtrlY));
+            segPath.quadTo(sx1, yR, sx1, yR + cr);
+            segPath.lineTo(sx1, botY - cr);
+            segPath.quadTo(sx1, botY, sx1 - cr, botY);
+            segPath.lineTo(sx0 + cr, botY);
+            segPath.quadTo(sx0, botY, sx0, botY - cr);
             segPath.close();
 
             c.save();
@@ -168,7 +198,7 @@ public final class RosieDockView extends View {
                     new float[] { 0f, 0.55f, 1f }, Shader.TileMode.CLAMP));
             } else {
                 mPaint.setShader(new LinearGradient(0, innerSideY - 6f * d, 0, botY,
-                    new int[] { 0xFF565D68, 0xFF282D35, 0xFF101318, 0xFF1B2027 },
+                    new int[] { 0xFF525A66, 0xFF22272F, 0xFF0D1015, 0xFF1A1F26 },
                     new float[] { 0f, 0.44f, 0.54f, 1f }, Shader.TileMode.CLAMP));
             }
             c.drawRect(sx0, 0, sx1, botY, mPaint);
@@ -240,6 +270,57 @@ public final class RosieDockView extends View {
             canvas.drawBitmap(mCachedRest, 0f, 0f, mPaint);
         } else {
             renderDock(canvas, w, h, d, mPressedZone);
+        }
+
+        drawCurvedPageIndicator(canvas, w, h, d);
+    }
+
+    private void drawCurvedPageIndicator(Canvas canvas, int w, int h, float d) {
+        float sideY = h * 0.42f;
+        float peakCtrlY = -h * 0.14f;
+        float lift = 3.5f * d;
+
+        float trackStart = 0.12f;
+        float trackEnd = 0.88f;
+        buildArchSegmentPath(mTrackPath, w, sideY, peakCtrlY, lift, trackStart, trackEnd, 16);
+
+        mPaint.setShader(null);
+        mPaint.setStyle(Paint.Style.STROKE);
+        mPaint.setStrokeCap(Paint.Cap.ROUND);
+        mPaint.setStrokeWidth(3.2f * d);
+        mPaint.setColor(mScrollActive ? 0x55000000 : 0x2C000000);
+        canvas.drawPath(mTrackPath, mPaint);
+
+        mPaint.setStrokeWidth(1.6f * d);
+        mPaint.setColor(mScrollActive ? 0x48FFFFFF : 0x22FFFFFF);
+        canvas.drawPath(mTrackPath, mPaint);
+
+        float span = (trackEnd - trackStart) / mPageCount;
+        float startFrac = trackStart + mScrollProg * ((trackEnd - trackStart) - span);
+        float endFrac = startFrac + span;
+        buildArchSegmentPath(mThumbPath, w, sideY, peakCtrlY, lift, startFrac, endFrac, 10);
+
+        mPaint.setStrokeWidth(5.5f * d);
+        mPaint.setColor(mScrollActive ? 0x889CE626 : 0x36FFFFFF);
+        canvas.drawPath(mThumbPath, mPaint);
+
+        mPaint.setStrokeWidth(2.6f * d);
+        mPaint.setColor(mScrollActive ? 0xFFF4FFF0 : 0xB8FFFFFF);
+        canvas.drawPath(mThumbPath, mPaint);
+
+        mPaint.setStyle(Paint.Style.FILL);
+        mPaint.setStrokeCap(Paint.Cap.BUTT);
+    }
+
+    private static void buildArchSegmentPath(Path out, int w, float sideY, float peakCtrlY,
+                                             float lift, float f0, float f1, int steps) {
+        out.reset();
+        for (int i = 0; i <= steps; i++) {
+            float frac = f0 + (f1 - f0) * ((float) i / steps);
+            float x = frac * w;
+            float y = archY(x, w, sideY, peakCtrlY) - lift;
+            if (i == 0) out.moveTo(x, y);
+            else out.lineTo(x, y);
         }
     }
 }

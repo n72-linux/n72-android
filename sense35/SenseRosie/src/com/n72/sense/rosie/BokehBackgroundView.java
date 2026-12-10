@@ -87,17 +87,29 @@ public final class BokehBackgroundView extends View {
                 new int[] { 0xFF062A20, 0xFF0E6844, 0xFF5FA820, 0xFF082E22 },
                 new float[] { 0f, 0.35f, 0.72f, 1f }, Shader.TileMode.CLAMP));
         } else {
-            // Exact HTC EVO 4G diagonal spectrum: cobalt left -> emerald top-mid -> amber-orange right -> deep royal bottom
-            p.setShader(new LinearGradient(0, 0, pw, h * 0.85f,
-                new int[] { 0xFF092298, 0xFF1048C8, 0xFF1C9E64, 0xFFAAD624, 0xFFE67618 },
-                new float[] { 0f, 0.24f, 0.48f, 0.72f, 1f }, Shader.TileMode.CLAMP));
+            // Exact HTC EVO 4G spatial spectrum: deep cobalt left -> cyan-emerald upper-mid -> fiery amber right
+            p.setShader(new LinearGradient(0, 0, pw, h * 0.78f,
+                new int[] { 0xFF061E98, 0xFF0E42D8, 0xFF148C78, 0xFFE68C14, 0xFFD45210 },
+                new float[] { 0f, 0.34f, 0.56f, 0.82f, 1f }, Shader.TileMode.CLAMP));
         }
         c.drawRect(0, 0, pw, h, p);
 
         if (mTheme == THEME_SPECTRUM) {
-            // Warm violet-magenta & coral lower-mid bloom characteristic of the Sense live wallpaper
-            p.setShader(new RadialGradient(pw * 0.45f, h * 0.70f, pw * 0.46f,
-                0x74C02878, 0x00C02878, Shader.TileMode.CLAMP));
+            // Lower-left deep royal cobalt anchor (keeps bottom-left icons over rich blue)
+            p.setShader(new RadialGradient(pw * 0.14f, h * 0.80f, pw * 0.56f,
+                0xA0082498, 0x00082498, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, pw, h, p);
+            // Upper-right emerald/lime sweep
+            p.setShader(new RadialGradient(pw * 0.80f, h * 0.24f, pw * 0.42f,
+                0x9080E020, 0x0080E020, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, pw, h, p);
+            // Lower-right fiery tangerine glow
+            p.setShader(new RadialGradient(pw * 0.86f, h * 0.78f, pw * 0.44f,
+                0xB0F07010, 0x00F07010, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, pw, h, p);
+            // Signature rose-coral/magenta optical bloom behind lower-mid shortcuts
+            p.setShader(new RadialGradient(pw * 0.56f, h * 0.74f, Math.min(w, h) * 0.38f,
+                0x88E03C78, 0x00E03C78, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, pw, h, p);
         }
 
