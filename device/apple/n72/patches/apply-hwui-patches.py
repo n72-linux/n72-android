@@ -534,6 +534,46 @@ def main():
         ],
     )
 
+    # 7. frameworks/base/packages/SettingsProvider/src/com/android/providers/settings/DatabaseHelper.java
+    patch_file(
+        os.path.join(
+            cm7,
+            "frameworks/base/packages/SettingsProvider/src/com/android/providers/settings/DatabaseHelper.java",
+        ),
+        "n72: default DEVICE_PROVISIONED=1",
+        [
+            (
+                "            loadBooleanSetting(stmt, Settings.Secure.MOUNT_UMS_NOTIFY_ENABLED,\n"
+                "                    R.bool.def_mount_ums_notify_enabled);",
+                "            loadBooleanSetting(stmt, Settings.Secure.MOUNT_UMS_NOTIFY_ENABLED,\n"
+                "                    R.bool.def_mount_ums_notify_enabled);\n\n"
+                "            // n72: default DEVICE_PROVISIONED=1 (no SetupWizard)\n"
+                "            loadSetting(stmt, Settings.Secure.DEVICE_PROVISIONED, 1);",
+            ),
+        ],
+    )
+
+    # 8. frameworks/base/services/java/com/android/server/MountService.java
+    patch_file(
+        os.path.join(cm7, "frameworks/base/services/java/com/android/server/MountService.java"),
+        "n72: treat writable /mnt/sdcard",
+        [
+            (
+                "                        if (st == VolumeState.NoMedia) {\n"
+                "                            state = Environment.MEDIA_REMOVED;\n"
+                "                        } else if (st == VolumeState.Idle) {",
+                "                        if (st == VolumeState.NoMedia) {\n"
+                "                            // n72: treat writable /mnt/sdcard bind-mount as MEDIA_MOUNTED\n"
+                "                            if (\"/mnt/sdcard\".equals(path) && new java.io.File(path).canWrite()) {\n"
+                "                                state = Environment.MEDIA_MOUNTED;\n"
+                "                            } else {\n"
+                "                                state = Environment.MEDIA_REMOVED;\n"
+                "                            }\n"
+                "                        } else if (st == VolumeState.Idle) {",
+            ),
+        ],
+    )
+
 
 if __name__ == "__main__":
     main()

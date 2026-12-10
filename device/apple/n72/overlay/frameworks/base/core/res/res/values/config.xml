@@ -12,4 +12,5 @@
     <bool name="config_sf_slowBlur">true</bool>
     <bool name="config_sip_wifi_only">true</bool>
     <bool name="config_sms_delivery_reports_support">false</bool>
+    <bool name="config_externalStorageRemovable">false</bool>
 </resources>

@@ -1,0 +1,5 @@
+# Key layout for Apple headset remote (apple-cd3272)
+key 114   VOLUME_DOWN
+key 115   VOLUME_UP
+key 164   MEDIA_PLAY_PAUSE  WAKE
+key 226   HEADSETHOOK       WAKE

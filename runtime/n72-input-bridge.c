@@ -5,13 +5,14 @@
  *    uinput device "n72-touchscreen" speaking MT Protocol A (SYN_MT_REPORT),
  *    which Android 2.3's InputReader expects for multi-touch & pinch-to-zoom.
  * 2. Converts "gpio-keys" (Home, Power, Vol+, Vol-) into "n72-navkeys":
- *      - Tap Home               -> KEY_HOME
- *      - Home + Vol Down        -> KEY_BACK
- *      - Home + Vol Up          -> KEY_MENU
- *      - Power / Vol+ / Vol-    -> passthrough
+ *      - Single Home tap           -> KEY_BACK
+ *      - Double Home tap           -> KEY_HOME
+ *      - Double Home tap + hold    -> KEY_HOME (held -> Recent Apps)
+ *      - Single Home hold (>=450ms)-> KEY_MENU
+ *      - Power / Vol+ / Vol-       -> passthrough
  *
- * Build target binary: make
- * Build & run host selftest: make test
+ * Build target binary: Android.mk (static sbin binary) or runtime Makefile
+ * Build & run host selftest: cc -O2 -Wall -Wextra -DN72_INPUT_HOST_TEST n72-input-bridge.c -o test && ./test
  */
 
 #define _GNU_SOURCE
@@ -21,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #ifdef N72_INPUT_HOST_TEST
 /* Minimal Linux input constants for macOS host unit testing */
@@ -62,7 +64,10 @@ struct input_event {
 #include <unistd.h>
 #endif
 
-#define MAX_MT_SLOTS 16
+#define MAX_MT_SLOTS		16
+#define HOME_HOLD_MS		450
+#define HOME_DOUBLE_TAP_MS	250
+#define SYNTH_RELEASE_MS	25
 
 typedef void (*emit_fn_t)(void *ctx, uint16_t type, uint16_t code, int32_t value);
 
@@ -83,10 +88,22 @@ struct touch_bridge_state {
 
 struct key_bridge_state {
 	bool home_phys_down;
-	bool home_used_as_mod;
-	bool volup_suppressed;
-	bool voldown_suppressed;
+	bool home_hold_fired;
+	bool home_in_double;
+	bool pending_single_tap;
+	int64_t hold_deadline_ms;
+	int64_t tap_deadline_ms;
+	uint16_t pending_release_code;
+	int64_t release_deadline_ms;
 };
+
+static int64_t now_monotonic_ms(void)
+{
+	struct timespec ts;
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+		return 0;
+	return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000LL);
+}
 
 static void touch_bridge_init(struct touch_bridge_state *st)
 {
@@ -177,67 +194,121 @@ static void key_bridge_init(struct key_bridge_state *st)
 	memset(st, 0, sizeof(*st));
 }
 
+static void flush_pending_release(struct key_bridge_state *st,
+				  emit_fn_t emit, void *ctx)
+{
+	if (st->pending_release_code != 0) {
+		uint16_t code = st->pending_release_code;
+		st->pending_release_code = 0;
+		st->release_deadline_ms = 0;
+		emit(ctx, EV_KEY, code, 0);
+		emit(ctx, EV_SYN, SYN_REPORT, 0);
+	}
+}
+
+static void key_bridge_tick(struct key_bridge_state *st, int64_t now_ms,
+			    emit_fn_t emit, void *ctx)
+{
+	if (st->pending_release_code != 0 && now_ms >= st->release_deadline_ms)
+		flush_pending_release(st, emit, ctx);
+
+	if (st->home_phys_down && !st->home_hold_fired && !st->home_in_double &&
+	    now_ms >= st->hold_deadline_ms) {
+		st->home_hold_fired = true;
+		flush_pending_release(st, emit, ctx);
+		emit(ctx, EV_KEY, KEY_MENU, 1);
+		emit(ctx, EV_SYN, SYN_REPORT, 0);
+	}
+
+	if (st->pending_single_tap && !st->home_phys_down &&
+	    now_ms >= st->tap_deadline_ms) {
+		st->pending_single_tap = false;
+		flush_pending_release(st, emit, ctx);
+		emit(ctx, EV_KEY, KEY_BACK, 1);
+		emit(ctx, EV_SYN, SYN_REPORT, 0);
+		st->pending_release_code = KEY_BACK;
+		st->release_deadline_ms = now_ms + SYNTH_RELEASE_MS;
+	}
+}
+
+static int key_bridge_next_timeout_ms(const struct key_bridge_state *st,
+				      int64_t now_ms)
+{
+	int64_t best = -1;
+
+	if (st->pending_release_code != 0)
+		best = st->release_deadline_ms;
+
+	if (st->home_phys_down && !st->home_hold_fired && !st->home_in_double) {
+		if (best < 0 || st->hold_deadline_ms < best)
+			best = st->hold_deadline_ms;
+	}
+
+	if (st->pending_single_tap && !st->home_phys_down) {
+		if (best < 0 || st->tap_deadline_ms < best)
+			best = st->tap_deadline_ms;
+	}
+
+	if (best < 0)
+		return 500;
+
+	int64_t diff = best - now_ms;
+	if (diff < 1)
+		return 1;
+	if (diff > 500)
+		return 500;
+	return (int)diff;
+}
+
 static void key_bridge_handle(struct key_bridge_state *st,
 			      const struct input_event *ev,
+			      int64_t now_ms,
 			      emit_fn_t emit, void *ctx)
 {
+	key_bridge_tick(st, now_ms, emit, ctx);
+
 	if (ev->type != EV_KEY)
 		return;
 
 	if (ev->code == KEY_HOMEPAGE || ev->code == KEY_HOME) {
 		if (ev->value == 1) {
 			st->home_phys_down = true;
-			st->home_used_as_mod = false;
-		} else if (ev->value == 0) {
-			if (st->home_phys_down && !st->home_used_as_mod) {
+			st->home_hold_fired = false;
+			if (st->pending_single_tap && now_ms < st->tap_deadline_ms) {
+				st->pending_single_tap = false;
+				st->home_in_double = true;
+				flush_pending_release(st, emit, ctx);
 				emit(ctx, EV_KEY, KEY_HOME, 1);
 				emit(ctx, EV_SYN, SYN_REPORT, 0);
+			} else {
+				st->home_in_double = false;
+				st->hold_deadline_ms = now_ms + HOME_HOLD_MS;
+			}
+		} else if (ev->value == 0) {
+			if (st->home_in_double) {
+				st->home_in_double = false;
 				emit(ctx, EV_KEY, KEY_HOME, 0);
 				emit(ctx, EV_SYN, SYN_REPORT, 0);
+			} else if (st->home_hold_fired) {
+				st->home_hold_fired = false;
+				emit(ctx, EV_KEY, KEY_MENU, 0);
+				emit(ctx, EV_SYN, SYN_REPORT, 0);
+			} else if (st->home_phys_down) {
+				st->pending_single_tap = true;
+				st->tap_deadline_ms = now_ms + HOME_DOUBLE_TAP_MS;
 			}
 			st->home_phys_down = false;
-			st->home_used_as_mod = false;
 		}
+		/* Ignore kernel key-repeat (ev->value == 2) on Home */
 		return;
 	}
 
-	if (ev->code == KEY_VOLUMEDOWN) {
-		if (ev->value == 1 && st->home_phys_down) {
-			st->home_used_as_mod = true;
-			st->voldown_suppressed = true;
-			emit(ctx, EV_KEY, KEY_BACK, 1);
-			emit(ctx, EV_SYN, SYN_REPORT, 0);
-		} else if (ev->value == 0 && st->voldown_suppressed) {
-			st->voldown_suppressed = false;
-			emit(ctx, EV_KEY, KEY_BACK, 0);
-			emit(ctx, EV_SYN, SYN_REPORT, 0);
-		} else if (ev->value == 0 || ev->value == 1 || ev->value == 2) {
-			emit(ctx, EV_KEY, KEY_VOLUMEDOWN, ev->value);
+	if (ev->code == KEY_VOLUMEUP || ev->code == KEY_VOLUMEDOWN ||
+	    ev->code == KEY_POWER) {
+		if (ev->value == 0 || ev->value == 1 || ev->value == 2) {
+			emit(ctx, EV_KEY, ev->code, ev->value);
 			emit(ctx, EV_SYN, SYN_REPORT, 0);
 		}
-		return;
-	}
-
-	if (ev->code == KEY_VOLUMEUP) {
-		if (ev->value == 1 && st->home_phys_down) {
-			st->home_used_as_mod = true;
-			st->volup_suppressed = true;
-			emit(ctx, EV_KEY, KEY_MENU, 1);
-			emit(ctx, EV_SYN, SYN_REPORT, 0);
-		} else if (ev->value == 0 && st->volup_suppressed) {
-			st->volup_suppressed = false;
-			emit(ctx, EV_KEY, KEY_MENU, 0);
-			emit(ctx, EV_SYN, SYN_REPORT, 0);
-		} else if (ev->value == 0 || ev->value == 1 || ev->value == 2) {
-			emit(ctx, EV_KEY, KEY_VOLUMEUP, ev->value);
-			emit(ctx, EV_SYN, SYN_REPORT, 0);
-		}
-		return;
-	}
-
-	if (ev->code == KEY_POWER) {
-		emit(ctx, EV_KEY, KEY_POWER, ev->value);
-		emit(ctx, EV_SYN, SYN_REPORT, 0);
 	}
 }
 
@@ -264,6 +335,7 @@ static int run_selftest(void)
 	struct touch_bridge_state tst;
 	struct key_bridge_state kst;
 	struct rec_buf rb;
+	struct input_event ev;
 
 	touch_bridge_init(&tst);
 	key_bridge_init(&kst);
@@ -292,7 +364,7 @@ static int run_selftest(void)
 			btn_down++;
 	}
 	if (mt_reports != 2 || btn_down != 1) {
-		fprintf(stderr, "FAIL: expected 2 MT reports & 1 BTN_TOUCH=1, got %d/%d\n",
+		fprintf(stderr, "FAIL[1]: expected 2 MT reports & 1 BTN_TOUCH=1, got %d/%d\n",
 			mt_reports, btn_down);
 		return 1;
 	}
@@ -310,70 +382,118 @@ static int run_selftest(void)
 		touch_bridge_handle(&tst, &touch_up[i], record_emit, &rb);
 
 	if (rb.count != 3 || rb.evs[0].code != BTN_TOUCH || rb.evs[0].value != 0) {
-		fprintf(stderr, "FAIL: touch up sequence mismatch (count=%d)\n", rb.count);
+		fprintf(stderr, "FAIL[2]: touch up sequence mismatch (count=%d)\n", rb.count);
 		return 1;
 	}
 
-	/* 3. Home short tap -> KEY_HOME */
+	/* 3. Single tap Home -> KEY_BACK DOWN after 250ms, UP after 25ms */
+	key_bridge_init(&kst);
 	memset(&rb, 0, sizeof(rb));
-	struct input_event tap[] = {
-		{ .type = EV_KEY, .code = KEY_HOMEPAGE, .value = 1 },
-		{ .type = EV_KEY, .code = KEY_HOMEPAGE, .value = 0 },
-	};
-	for (size_t i = 0; i < 2; i++)
-		key_bridge_handle(&kst, &tap[i], record_emit, &rb);
-	if (rb.count != 4 || rb.evs[0].code != KEY_HOME || rb.evs[0].value != 1 ||
-	    rb.evs[2].code != KEY_HOME || rb.evs[2].value != 0) {
-		fprintf(stderr, "FAIL: Home tap mismatch\n");
+	ev = (struct input_event){ .type = EV_KEY, .code = KEY_HOMEPAGE, .value = 1 };
+	key_bridge_handle(&kst, &ev, 1000, record_emit, &rb);
+	ev = (struct input_event){ .type = EV_KEY, .code = KEY_HOMEPAGE, .value = 0 };
+	key_bridge_handle(&kst, &ev, 1050, record_emit, &rb);
+	if (rb.count != 0) {
+		fprintf(stderr, "FAIL[3a]: expected no immediate key on single tap release (count=%d)\n", rb.count);
+		return 1;
+	}
+	key_bridge_tick(&kst, 1300, record_emit, &rb);
+	if (rb.count != 2 || rb.evs[0].code != KEY_BACK || rb.evs[0].value != 1) {
+		fprintf(stderr, "FAIL[3b]: expected KEY_BACK DOWN at +250ms (count=%d)\n", rb.count);
+		return 1;
+	}
+	key_bridge_tick(&kst, 1325, record_emit, &rb);
+	if (rb.count != 4 || rb.evs[2].code != KEY_BACK || rb.evs[2].value != 0) {
+		fprintf(stderr, "FAIL[3c]: expected KEY_BACK UP at +25ms (count=%d)\n", rb.count);
 		return 1;
 	}
 
-	/* 4. Home + VolDown -> KEY_BACK (and Home release suppressed) */
+	/* 4. Double tap Home (within 250ms) -> KEY_HOME DOWN/UP and NO KEY_BACK */
+	key_bridge_init(&kst);
 	memset(&rb, 0, sizeof(rb));
-	struct input_event back_chord[] = {
-		{ .type = EV_KEY, .code = KEY_HOMEPAGE, .value = 1 },
-		{ .type = EV_KEY, .code = KEY_VOLUMEDOWN, .value = 1 },
-		{ .type = EV_KEY, .code = KEY_VOLUMEDOWN, .value = 0 },
-		{ .type = EV_KEY, .code = KEY_HOMEPAGE, .value = 0 },
-	};
-	for (size_t i = 0; i < 4; i++)
-		key_bridge_handle(&kst, &back_chord[i], record_emit, &rb);
-	if (rb.count != 4 || rb.evs[0].code != KEY_BACK || rb.evs[0].value != 1 ||
-	    rb.evs[2].code != KEY_BACK || rb.evs[2].value != 0) {
-		fprintf(stderr, "FAIL: Home+VolDown chord mismatch\n");
+	ev = (struct input_event){ .type = EV_KEY, .code = KEY_HOMEPAGE, .value = 1 };
+	key_bridge_handle(&kst, &ev, 2000, record_emit, &rb);
+	ev = (struct input_event){ .type = EV_KEY, .code = KEY_HOMEPAGE, .value = 0 };
+	key_bridge_handle(&kst, &ev, 2050, record_emit, &rb);
+	ev = (struct input_event){ .type = EV_KEY, .code = KEY_HOMEPAGE, .value = 1 };
+	key_bridge_handle(&kst, &ev, 2180, record_emit, &rb);
+	if (rb.count != 2 || rb.evs[0].code != KEY_HOME || rb.evs[0].value != 1) {
+		fprintf(stderr, "FAIL[4a]: expected KEY_HOME DOWN on 2nd press (count=%d)\n", rb.count);
+		return 1;
+	}
+	ev = (struct input_event){ .type = EV_KEY, .code = KEY_HOMEPAGE, .value = 0 };
+	key_bridge_handle(&kst, &ev, 2230, record_emit, &rb);
+	key_bridge_tick(&kst, 2600, record_emit, &rb);
+	if (rb.count != 4 || rb.evs[2].code != KEY_HOME || rb.evs[2].value != 0) {
+		fprintf(stderr, "FAIL[4b]: expected KEY_HOME UP and no BACK (count=%d)\n", rb.count);
 		return 1;
 	}
 
-	/* 5. Home + VolUp -> KEY_MENU */
+	/* 5. Hold Home (>= 450ms) -> KEY_MENU DOWN at 450ms, UP on release, NO BACK */
+	key_bridge_init(&kst);
 	memset(&rb, 0, sizeof(rb));
-	struct input_event menu_chord[] = {
-		{ .type = EV_KEY, .code = KEY_HOMEPAGE, .value = 1 },
+	ev = (struct input_event){ .type = EV_KEY, .code = KEY_HOMEPAGE, .value = 1 };
+	key_bridge_handle(&kst, &ev, 3000, record_emit, &rb);
+	key_bridge_tick(&kst, 3449, record_emit, &rb);
+	if (rb.count != 0) {
+		fprintf(stderr, "FAIL[5a]: MENU fired before 450ms\n");
+		return 1;
+	}
+	key_bridge_tick(&kst, 3450, record_emit, &rb);
+	if (rb.count != 2 || rb.evs[0].code != KEY_MENU || rb.evs[0].value != 1) {
+		fprintf(stderr, "FAIL[5b]: expected KEY_MENU DOWN at 450ms (count=%d)\n", rb.count);
+		return 1;
+	}
+	ev = (struct input_event){ .type = EV_KEY, .code = KEY_HOMEPAGE, .value = 0 };
+	key_bridge_handle(&kst, &ev, 3700, record_emit, &rb);
+	key_bridge_tick(&kst, 4100, record_emit, &rb);
+	if (rb.count != 4 || rb.evs[2].code != KEY_MENU || rb.evs[2].value != 0) {
+		fprintf(stderr, "FAIL[5c]: expected KEY_MENU UP on release (count=%d)\n", rb.count);
+		return 1;
+	}
+
+	/* 6. Double-tap-and-hold (>= 600ms on 2nd press) -> KEY_HOME stays DOWN for Recent Apps */
+	key_bridge_init(&kst);
+	memset(&rb, 0, sizeof(rb));
+	ev = (struct input_event){ .type = EV_KEY, .code = KEY_HOMEPAGE, .value = 1 };
+	key_bridge_handle(&kst, &ev, 5000, record_emit, &rb);
+	ev = (struct input_event){ .type = EV_KEY, .code = KEY_HOMEPAGE, .value = 0 };
+	key_bridge_handle(&kst, &ev, 5040, record_emit, &rb);
+	ev = (struct input_event){ .type = EV_KEY, .code = KEY_HOMEPAGE, .value = 1 };
+	key_bridge_handle(&kst, &ev, 5150, record_emit, &rb);
+	key_bridge_tick(&kst, 5750, record_emit, &rb);
+	if (rb.count != 2 || rb.evs[0].code != KEY_HOME || rb.evs[0].value != 1) {
+		fprintf(stderr, "FAIL[6a]: expected KEY_HOME to stay DOWN across 600ms hold (count=%d)\n", rb.count);
+		return 1;
+	}
+	ev = (struct input_event){ .type = EV_KEY, .code = KEY_HOMEPAGE, .value = 0 };
+	key_bridge_handle(&kst, &ev, 5800, record_emit, &rb);
+	if (rb.count != 4 || rb.evs[2].code != KEY_HOME || rb.evs[2].value != 0) {
+		fprintf(stderr, "FAIL[6b]: expected KEY_HOME UP after hold release (count=%d)\n", rb.count);
+		return 1;
+	}
+
+	/* 7. Standalone Power / VolumeUp / VolumeDown passthrough */
+	key_bridge_init(&kst);
+	memset(&rb, 0, sizeof(rb));
+	struct input_event pass_seq[] = {
+		{ .type = EV_KEY, .code = KEY_POWER, .value = 1 },
+		{ .type = EV_KEY, .code = KEY_POWER, .value = 0 },
 		{ .type = EV_KEY, .code = KEY_VOLUMEUP, .value = 1 },
 		{ .type = EV_KEY, .code = KEY_VOLUMEUP, .value = 0 },
-		{ .type = EV_KEY, .code = KEY_HOMEPAGE, .value = 0 },
-	};
-	for (size_t i = 0; i < 4; i++)
-		key_bridge_handle(&kst, &menu_chord[i], record_emit, &rb);
-	if (rb.count != 4 || rb.evs[0].code != KEY_MENU || rb.evs[0].value != 1 ||
-	    rb.evs[2].code != KEY_MENU || rb.evs[2].value != 0) {
-		fprintf(stderr, "FAIL: Home+VolUp chord mismatch\n");
-		return 1;
-	}
-
-	/* 6. Standalone VolDown -> KEY_VOLUMEDOWN */
-	memset(&rb, 0, sizeof(rb));
-	struct input_event voldn[] = {
 		{ .type = EV_KEY, .code = KEY_VOLUMEDOWN, .value = 1 },
 		{ .type = EV_KEY, .code = KEY_VOLUMEDOWN, .value = 0 },
 	};
-	for (size_t i = 0; i < 2; i++)
-		key_bridge_handle(&kst, &voldn[i], record_emit, &rb);
-	if (rb.count != 4 || rb.evs[0].code != KEY_VOLUMEDOWN || rb.evs[2].code != KEY_VOLUMEDOWN) {
-		fprintf(stderr, "FAIL: Standalone VolDown mismatch\n");
+	for (size_t i = 0; i < 6; i++)
+		key_bridge_handle(&kst, &pass_seq[i], 6000 + (int64_t)i * 20, record_emit, &rb);
+	if (rb.count != 12 ||
+	    rb.evs[0].code != KEY_POWER || rb.evs[4].code != KEY_VOLUMEUP ||
+	    rb.evs[8].code != KEY_VOLUMEDOWN) {
+		fprintf(stderr, "FAIL[7]: Power/Volume passthrough mismatch (count=%d)\n", rb.count);
 		return 1;
 	}
 
-	printf("n72-input-bridge selftest: ALL 6 CASES PASSED\n");
+	printf("n72-input-bridge selftest: ALL 7 CASES PASSED\n");
 	return 0;
 }
 
@@ -570,12 +690,15 @@ int main(int argc, char **argv)
 		pfds[0].fd >= 0, pfds[1].fd >= 0);
 
 	while (!g_stop) {
-		int rc = poll(pfds, 2, 500);
+		int64_t now_ms = now_monotonic_ms();
+		int timeout_ms = key_bridge_next_timeout_ms(&kst, now_ms);
+		int rc = poll(pfds, 2, timeout_ms);
 		if (rc < 0) {
 			if (errno == EINTR)
 				continue;
 			break;
 		}
+		now_ms = now_monotonic_ms();
 		if (pfds[0].fd >= 0 && (pfds[0].revents & POLLIN)) {
 			struct input_event ev;
 			while (read(pfds[0].fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev))
@@ -584,9 +707,12 @@ int main(int argc, char **argv)
 		if (pfds[1].fd >= 0 && (pfds[1].revents & POLLIN)) {
 			struct input_event ev;
 			while (read(pfds[1].fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev))
-				key_bridge_handle(&kst, &ev, uinput_emit, &ukeys_fd);
+				key_bridge_handle(&kst, &ev, now_ms, uinput_emit, &ukeys_fd);
 		}
+		key_bridge_tick(&kst, now_ms, uinput_emit, &ukeys_fd);
 	}
+
+	flush_pending_release(&kst, uinput_emit, &ukeys_fd);
 
 	if (touch_fd >= 0) {
 		ioctl(touch_fd, EVIOCGRAB, 0);

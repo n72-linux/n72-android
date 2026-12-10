@@ -29,6 +29,11 @@ PRODUCT_PACKAGES += \
     gralloc.n72 \
     libGLES_n72 \
     libn72hwui \
+    n72-input-bridge \
+    lights.n72 \
+    sensors.n72 \
+    alsa.default \
+    acoustics.default \
     alsa_amixer \
     alsa_aplay \
     SenseRosie \
@@ -41,10 +46,12 @@ PRODUCT_COPY_FILES += \
     device/apple/n72/prebuilt/ueventd.n72.rc:root/ueventd.n72.rc \
     device/apple/n72/prebuilt/n72-navkeys.kl:system/usr/keylayout/n72-navkeys.kl \
     device/apple/n72/prebuilt/gpio-keys.kl:system/usr/keylayout/gpio-keys.kl \
+    device/apple/n72/prebuilt/Apple_headset_remote.kl:system/usr/keylayout/Apple_headset_remote.kl \
     device/apple/n72/prebuilt/n72-touchscreen.idc:system/usr/idc/n72-touchscreen.idc \
     device/apple/n72/prebuilt/Apple_Zephyr2_multi-touch.idc:system/usr/idc/Apple_Zephyr2_multi-touch.idc \
     device/apple/n72/prebuilt/egl.cfg:system/lib/egl/egl.cfg \
-    device/apple/n72/prebuilt/asound.conf:system/etc/asound.conf
+    device/apple/n72/prebuilt/asound.conf:system/etc/asound.conf \
+    device/apple/n72/prebuilt/n72-audio-init.sh:system/bin/n72-audio-init.sh
 
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.sf.lcd_density=160 \

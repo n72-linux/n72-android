@@ -24,7 +24,7 @@ on init
     symlink /mnt/sdcard /sdcard
 
     mkdir /mnt 0775 root system
-    mkdir /mnt/sdcard 0000 system system
+    mkdir /mnt/sdcard 0775 system sdcard_rw
     mkdir /mnt/secure 0700 root root
     mkdir /mnt/asec 0700 root system
     mkdir /mnt/obb 0700 root system
@@ -111,6 +111,18 @@ on boot
     setprop ro.carrier wifi-only
     setprop hw.nobattery false
 
+    chown system sdcard_rw /mnt/sdcard
+    chmod 0777 /mnt/sdcard
+    chown system system /sys/class/backlight/n72-backlight/brightness
+    chmod 0664 /sys/class/backlight/n72-backlight/brightness
+    chown system system /sys/devices/faux/lis3lv02d/rate
+    chmod 0664 /sys/devices/faux/lis3lv02d/rate
+    setprop alsa.mixer.playback.master "Headphone"
+    setprop alsa.mixer.playback.speaker "Speaker Amp"
+    setprop alsa.mixer.playback.headset "Headphone"
+    setprop alsa.mixer.capture.master "Capture"
+    setprop alsa.mixer.capture.headset "Capture"
+
     setprop ro.FOREGROUND_APP_ADJ 0
     setprop ro.VISIBLE_APP_ADJ 1
     setprop ro.PERCEPTIBLE_APP_ADJ 2
@@ -188,3 +200,8 @@ service bootanim /system/bin/bootanimation
 
 service installd /system/bin/installd
     socket installd stream 600 system system
+
+service n72-audio-init /system/bin/sh /system/bin/n72-audio-init.sh
+    user root
+    group audio
+    oneshot
