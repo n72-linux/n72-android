@@ -16,6 +16,7 @@ PRODUCT_PACKAGES += \
     SystemUI \
     Settings \
     CMParts \
+    LatinIME \
     Browser \
     Gallery3D \
     Calculator \

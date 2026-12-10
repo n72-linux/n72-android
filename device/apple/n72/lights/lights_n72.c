@@ -17,11 +17,13 @@
 #include <hardware/lights.h>
 
 #define BACKLIGHT_PATH "/sys/class/backlight/n72-backlight/brightness"
+#define BL_POWER_PATH "/sys/class/backlight/n72-backlight/bl_power"
 #define MAX_BRIGHTNESS_PATH "/sys/class/backlight/n72-backlight/max_brightness"
 #define DEFAULT_MAX_BRIGHTNESS 245
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_max_brightness = DEFAULT_MAX_BRIGHTNESS;
+static int g_last_brightness = -1;
 
 static int read_int(const char *path, int fallback)
 {
@@ -58,6 +60,21 @@ static int write_int(const char *path, int value)
     return err;
 }
 
+static void write_int_optional(const char *path, int value)
+{
+    int fd = open(path, O_WRONLY);
+    char buf[16];
+    int len;
+
+    if (fd < 0)
+        return;
+    len = snprintf(buf, sizeof(buf), "%d\n", value);
+    if (write(fd, buf, len) < 0) {
+        /* Best-effort sysfs hint */
+    }
+    close(fd);
+}
+
 static int rgb_to_brightness(struct light_state_t const *state)
 {
     unsigned int c = state->color;
@@ -81,7 +98,17 @@ static int set_light_backlight(struct light_device_t *dev,
         scaled = g_max_brightness;
 
     pthread_mutex_lock(&g_lock);
+    if (scaled == g_last_brightness) {
+        pthread_mutex_unlock(&g_lock);
+        return 0;
+    }
+    int was_off = (g_last_brightness <= 0);
     int rc = write_int(BACKLIGHT_PATH, scaled);
+    if (rc == 0) {
+        if (scaled > 0 && was_off)
+            write_int_optional(BL_POWER_PATH, 0);
+        g_last_brightness = scaled;
+    }
     pthread_mutex_unlock(&g_lock);
     return rc;
 }

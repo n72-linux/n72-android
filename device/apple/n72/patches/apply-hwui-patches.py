@@ -574,6 +574,55 @@ def main():
         ],
     )
 
+    # 9. frameworks/base/core/java/android/hardware/SensorManager.java
+    patch_file(
+        os.path.join(cm7, "frameworks/base/core/java/android/hardware/SensorManager.java"),
+        "n72: ignore SecurityException on setThreadPriority",
+        [
+            (
+                "                Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY);",
+                "                // n72: ignore SecurityException on setThreadPriority (mainline Linux RLIMIT_NICE)\n"
+                "                try {\n"
+                "                    Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY);\n"
+                "                } catch (SecurityException ignored) {\n"
+                "                }",
+            ),
+        ],
+    )
+
+    # 10. packages/apps/Settings/src/com/android/settings/DeviceInfoSettings.java
+    patch_file(
+        os.path.join(cm7, "packages/apps/Settings/src/com/android/settings/DeviceInfoSettings.java"),
+        "n72: guard null DEFAULT_INPUT_METHOD",
+        [
+            (
+                "        String currentIme = Settings.Secure.getString(getContentResolver(),\n"
+                "                Settings.Secure.DEFAULT_INPUT_METHOD);\n"
+                "        ComponentName component = ComponentName.unflattenFromString(currentIme);\n"
+                "        Intent imeIntent = new Intent(component.getPackageName() + \".tutorial\");\n"
+                "        PackageManager pm = getPackageManager();\n"
+                "        List<ResolveInfo> tutorials = pm.queryIntentActivities(imeIntent, 0);\n"
+                "        if(tutorials == null || tutorials.isEmpty()) {\n"
+                "            getPreferenceScreen().removePreference(findPreference(\"system_tutorial\"));\n"
+                "        }",
+                "        // n72: guard null DEFAULT_INPUT_METHOD\n"
+                "        String currentIme = Settings.Secure.getString(getContentResolver(),\n"
+                "                Settings.Secure.DEFAULT_INPUT_METHOD);\n"
+                "        ComponentName component = (currentIme != null)\n"
+                "                ? ComponentName.unflattenFromString(currentIme) : null;\n"
+                "        List<ResolveInfo> tutorials = null;\n"
+                "        if (component != null) {\n"
+                "            Intent imeIntent = new Intent(component.getPackageName() + \".tutorial\");\n"
+                "            PackageManager pm = getPackageManager();\n"
+                "            tutorials = pm.queryIntentActivities(imeIntent, 0);\n"
+                "        }\n"
+                "        if (tutorials == null || tutorials.isEmpty()) {\n"
+                "            getPreferenceScreen().removePreference(findPreference(\"system_tutorial\"));\n"
+                "        }",
+            ),
+        ],
+    )
+
 
 if __name__ == "__main__":
     main()

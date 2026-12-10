@@ -13,4 +13,8 @@
     <bool name="config_sip_wifi_only">true</bool>
     <bool name="config_sms_delivery_reports_support">false</bool>
     <bool name="config_externalStorageRemovable">false</bool>
+    <bool name="config_enableScreenAnimation">false</bool>
+    <bool name="config_enableScreenOnAnimation">false</bool>
+    <bool name="config_enableScreenOffAnimation">false</bool>
+    <bool name="config_animateScreenLights">true</bool>
 </resources>

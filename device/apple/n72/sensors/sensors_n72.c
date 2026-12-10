@@ -4,10 +4,8 @@
 
 #define LOG_TAG "sensors.n72"
 
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <linux/input.h>
 #include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -72,36 +70,6 @@ static void wake_poll(struct n72_sensors_device_t *ctx)
     }
 }
 
-static int find_accel_evdev(void)
-{
-    DIR *d = opendir("/dev/input");
-    struct dirent *de;
-
-    if (!d)
-        return -1;
-    while ((de = readdir(d)) != NULL) {
-        char path[256];
-        char name[128];
-        int fd;
-
-        if (strncmp(de->d_name, "event", 5) != 0)
-            continue;
-        snprintf(path, sizeof(path), "/dev/input/%s", de->d_name);
-        fd = open(path, O_RDONLY | O_NONBLOCK);
-        if (fd < 0)
-            continue;
-        memset(name, 0, sizeof(name));
-        if (ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name) >= 0 &&
-            strstr(name, "LIS3LV02DL") != NULL) {
-            closedir(d);
-            return fd;
-        }
-        close(fd);
-    }
-    closedir(d);
-    return -1;
-}
-
 static void write_rate_sysfs(const char *val)
 {
     int fd = open(SYSFS_RATE, O_WRONLY);
@@ -139,9 +107,8 @@ static int sensor_activate(struct sensors_poll_device_t *dev, int handle, int en
 
     pthread_mutex_lock(&ctx->lock);
     ctx->enabled = enabled ? 1 : 0;
-    if (ctx->enabled && ctx->evdev_fd < 0)
-        ctx->evdev_fd = find_accel_evdev();
-    write_rate_sysfs(ctx->enabled ? "100" : "40");
+    if (ctx->enabled)
+        write_rate_sysfs("100");
     pthread_mutex_unlock(&ctx->lock);
 
     wake_poll(ctx);
@@ -178,38 +145,23 @@ static int sensor_poll(struct sensors_poll_device_t *dev, sensors_event_t *data,
         pthread_mutex_lock(&ctx->lock);
         int enabled = ctx->enabled;
         int delay_ms = ctx->delay_ms;
-        int evfd = ctx->evdev_fd;
         pthread_mutex_unlock(&ctx->lock);
 
-        struct pollfd pfds[2];
-        int nfds = 1;
-        pfds[0].fd = ctx->pipe_fds[0];
-        pfds[0].events = POLLIN;
-        pfds[0].revents = 0;
+        struct pollfd pfd;
+        pfd.fd = ctx->pipe_fds[0];
+        pfd.events = POLLIN;
+        pfd.revents = 0;
 
-        if (enabled && evfd >= 0) {
-            pfds[1].fd = evfd;
-            pfds[1].events = POLLIN;
-            pfds[1].revents = 0;
-            nfds = 2;
-        }
-
-        int rc = poll(pfds, nfds, enabled ? delay_ms : -1);
+        int rc = poll(&pfd, 1, enabled ? delay_ms : -1);
         if (rc < 0) {
             if (errno == EINTR)
                 continue;
             return -errno;
         }
 
-        if (pfds[0].revents & POLLIN) {
+        if (pfd.revents & POLLIN) {
             char drain[32];
             while (read(ctx->pipe_fds[0], drain, sizeof(drain)) > 0) {
-            }
-        }
-
-        if (nfds == 2 && (pfds[1].revents & POLLIN)) {
-            struct input_event iev;
-            while (read(evfd, &iev, sizeof(iev)) == (ssize_t)sizeof(iev)) {
             }
         }
 
@@ -266,7 +218,7 @@ static int open_sensors(const struct hw_module_t *module,
 
     pthread_mutex_init(&ctx->lock, NULL);
     ctx->delay_ms = DEFAULT_DELAY_MS;
-    ctx->evdev_fd = find_accel_evdev();
+    ctx->evdev_fd = -1;
     if (pipe(ctx->pipe_fds) == 0) {
         fcntl(ctx->pipe_fds[0], F_SETFL, O_NONBLOCK);
         fcntl(ctx->pipe_fds[1], F_SETFL, O_NONBLOCK);
