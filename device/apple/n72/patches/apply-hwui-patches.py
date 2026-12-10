@@ -263,7 +263,10 @@ def main():
                 "        mEgl.eglTerminate(mEglDisplay);",
                 "    private void initializeGLInner() {\n"
                 "        final EGL10 egl = (EGL10) EGLContext.getEGL();\n"
-                "        mEgl = egl;\n\n"
+                "        mEgl = egl;\n"
+                "        if (mSurface == null || !mSurface.isValid()) {\n"
+                "            return;\n"
+                "        }\n\n"
                 "        final EGLDisplay eglDisplay = egl.eglGetDisplay(EGL10.EGL_DEFAULT_DISPLAY);\n"
                 "        if (eglDisplay == null || eglDisplay == EGL10.EGL_NO_DISPLAY) {\n"
                 "            Log.w(TAG, \"n72-hwui: eglGetDisplay failed\");\n"
@@ -300,14 +303,28 @@ def main():
                 "            return;\n"
                 "        }\n"
                 "        mEglContext = context;\n\n"
-                "        final EGLSurface surface = egl.eglCreateWindowSurface(eglDisplay, config, mHolder, null);\n"
+                "        final EGLSurface surface;\n"
+                "        try {\n"
+                "            surface = egl.eglCreateWindowSurface(eglDisplay, config, mHolder, null);\n"
+                "        } catch (IllegalArgumentException e) {\n"
+                "            Log.w(TAG, \"n72-hwui: eglCreateWindowSurface invalid surface\", e);\n"
+                "            egl.eglDestroyContext(eglDisplay, context);\n"
+                "            mEglContext = null;\n"
+                "            return;\n"
+                "        }\n"
                 "        if (surface == null || surface == EGL10.EGL_NO_SURFACE) {\n"
                 "            Log.w(TAG, \"n72-hwui: eglCreateWindowSurface failed\");\n"
+                "            egl.eglDestroyContext(eglDisplay, context);\n"
+                "            mEglContext = null;\n"
                 "            return;\n"
                 "        }\n"
                 "        mEglSurface = surface;\n\n"
                 "        if (!egl.eglMakeCurrent(eglDisplay, surface, surface, context)) {\n"
                 "            Log.w(TAG, \"n72-hwui: eglMakeCurrent failed\");\n"
+                "            egl.eglDestroySurface(eglDisplay, surface);\n"
+                "            egl.eglDestroyContext(eglDisplay, context);\n"
+                "            mEglSurface = null;\n"
+                "            mEglContext = null;\n"
                 "            return;\n"
                 "        }\n\n"
                 "        final GL11 gl = (GL11) context.getGL();\n"
@@ -468,6 +485,20 @@ def main():
                 "            }\n"
                 "            return;\n"
                 "        }",
+            ),
+            (
+                "                    if (mGlWanted) {\n"
+                "                        checkEglErrors();\n"
+                "                        // we lost the gl context, so recreate it.\n"
+                "                        if (mGlWanted && !mUseGL) {\n"
+                "                            initializeGL();",
+                "                    if (mGlWanted && mSurface != null && mSurface.isValid()) {\n"
+                "                        if (mEgl != null) {\n"
+                "                            checkEglErrors();\n"
+                "                        }\n"
+                "                        // we lost the gl context, so recreate it.\n"
+                "                        if (mGlWanted && !mUseGL) {\n"
+                "                            initializeGL();",
             ),
         ],
     )
