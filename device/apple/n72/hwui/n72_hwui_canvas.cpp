@@ -158,7 +158,6 @@ public:
     virtual bool getViewport(SkIPoint* size) const;
     virtual bool setViewport(int width, int height);
 
-    virtual int save(SaveFlags flags = kMatrixClip_SaveFlag);
     virtual int saveLayer(const SkRect* bounds, const SkPaint* paint,
                           SaveFlags flags = kARGB_ClipLayer_SaveFlag);
     virtual void restore();
@@ -197,7 +196,7 @@ private:
     enum { MAX_LAYERS = 16, FBO_POOL_SIZE = 4 };
 
     struct LayerRec {
-        bool isLayer;
+        int saveCount;
         bool active;
         bool isFbo;
         int fboIdx;
@@ -208,6 +207,7 @@ private:
         GLenum blendSrc;
         GLenum blendDst;
         SkPaint* swPaint;
+        SkCanvas* swCanvas;
         SkBitmap swBitmap;
     };
 
@@ -274,6 +274,19 @@ private:
                      uint64_t cacheKey);
     int allocFboSlot(int w, int h);
     uint8_t* ensureSwScratch(size_t bytes);
+    void flushBatcher() { mBatcher.flush(); mScratchPending = 0; }
+    static void beforeAtlasResetCb(void* ctx) {
+        static_cast<N72HwuiCanvas*>(ctx)->flushBatcher();
+    }
+    bool isInFboLayer() const {
+        return mLayerDepth > 0 && mLayers[mLayerDepth - 1].active &&
+               mLayers[mLayerDepth - 1].isFbo;
+    }
+    bool isInSwLayer() const {
+        return mLayerDepth > 0 && mLayers[mLayerDepth - 1].active &&
+               !mLayers[mLayerDepth - 1].isFbo && mLayers[mLayerDepth - 1].swCanvas != NULL;
+    }
+    SkCanvas* prepareSwLayerCanvas();
 
     int mWidth;
     int mHeight;
@@ -289,6 +302,7 @@ private:
     int mLayerDepth;
     FboSlot mFboPool[FBO_POOL_SIZE];
     GLuint mCurrentFbo;
+    int mScratchPending;
 
     uint8_t* mSwScratch;
     size_t mSwScratchCap;
@@ -310,6 +324,7 @@ N72HwuiCanvas::N72HwuiCanvas()
       mOwnerCtx(eglGetCurrentContext()),
       mLayerDepth(0),
       mCurrentFbo(0),
+      mScratchPending(0),
       mSwScratch(NULL),
       mSwScratchCap(0),
       mPrev(NULL),
@@ -331,6 +346,8 @@ N72HwuiCanvas::N72HwuiCanvas()
 N72HwuiCanvas::~N72HwuiCanvas()
 {
     for (int i = mLayerDepth - 1; i >= 0; i--) {
+        delete mLayers[i].swCanvas;
+        mLayers[i].swCanvas = NULL;
         delete mLayers[i].swPaint;
         mLayers[i].swPaint = NULL;
     }
@@ -421,8 +438,21 @@ bool N72HwuiCanvas::setViewport(int width, int height)
 void N72HwuiCanvas::flush()
 {
     mOwnerCtx = eglGetCurrentContext();
-    mBatcher.flush();
+    flushBatcher();
     mBatcher.beginFrame(mWidth, mHeight, 0, 0);
+}
+
+SkCanvas* N72HwuiCanvas::prepareSwLayerCanvas()
+{
+    LayerRec& rec = mLayers[mLayerDepth - 1];
+    SkRegion localClip(this->getTotalClip());
+    localClip.translate(-rec.bounds.fLeft, -rec.bounds.fTop);
+    rec.swCanvas->clipRegion(localClip, SkRegion::kReplace_Op);
+    SkMatrix lm;
+    lm.setTranslate(SkIntToScalar(-rec.bounds.fLeft), SkIntToScalar(-rec.bounds.fTop));
+    lm.preConcat(this->getTotalMatrix());
+    rec.swCanvas->setMatrix(lm);
+    return rec.swCanvas;
 }
 
 void N72HwuiCanvas::mapRectCorners(const SkMatrix& m, float l, float t, float r, float b,
@@ -515,17 +545,6 @@ void N72HwuiCanvas::emitClippedTriangles(GLuint tex, GLenum src, GLenum dst,
     }
 }
 
-int N72HwuiCanvas::save(SaveFlags flags)
-{
-    int count = this->SkCanvas::save(flags);
-    if (mLayerDepth < MAX_LAYERS) {
-        LayerRec& rec = mLayers[mLayerDepth++];
-        memset(&rec, 0, sizeof(rec));
-        rec.isLayer = false;
-    }
-    return count;
-}
-
 int N72HwuiCanvas::allocFboSlot(int w, int h)
 {
     if (!g_fbo_avail || w <= 0 || h <= 0 || w > 1024 || h > 1024) {
@@ -576,7 +595,15 @@ int N72HwuiCanvas::allocFboSlot(int w, int h)
 
 int N72HwuiCanvas::saveLayer(const SkRect* bounds, const SkPaint* paint, SaveFlags flags)
 {
+    bool clipToLayer = (flags & kClipToLayer_SaveFlag) != 0;
+    if (!clipToLayer && bounds != NULL &&
+        (!paint || (paint->getAlpha() == 255 && !paint->getXfermode() &&
+                    !paint->getColorFilter() && !paint->getMaskFilter()))) {
+        return this->SkCanvas::save(flags);
+    }
+
     int count = this->SkCanvas::save(flags);
+    int mySaveCount = this->getSaveCount();
 
     SkIRect ir = this->getTotalClip().getBounds();
     if (bounds) {
@@ -587,15 +614,18 @@ int N72HwuiCanvas::saveLayer(const SkRect* bounds, const SkPaint* paint, SaveFla
         if (!ir.intersect(mappedI)) {
             ir.setEmpty();
         }
-        /* Intersect clip with layer bounds cleanly so inside-layer ops cull to bounds */
-        this->SkCanvas::clipRect(*bounds, SkRegion::kIntersect_Op);
+        if (clipToLayer) {
+            this->SkCanvas::clipRect(*bounds, SkRegion::kIntersect_Op);
+        }
     }
 
     int curOx = mBatcher.originX();
     int curOy = mBatcher.originY();
     int curVw = mBatcher.viewWidth();
     int curVh = mBatcher.viewHeight();
-    ir.intersect(curOx, curOy, curOx + curVw, curOy + curVh);
+    if (!ir.intersect(curOx, curOy, curOx + curVw, curOy + curVh)) {
+        ir.setEmpty();
+    }
 
     if (mLayerDepth >= MAX_LAYERS) {
         return count;
@@ -603,7 +633,7 @@ int N72HwuiCanvas::saveLayer(const SkRect* bounds, const SkPaint* paint, SaveFla
 
     LayerRec& rec = mLayers[mLayerDepth++];
     memset(&rec, 0, sizeof(rec));
-    rec.isLayer = true;
+    rec.saveCount = mySaveCount;
     rec.bounds = ir;
     rec.alpha = paint ? (uint8_t)paint->getAlpha() : 255;
 
@@ -629,14 +659,13 @@ int N72HwuiCanvas::saveLayer(const SkRect* bounds, const SkPaint* paint, SaveFla
     rec.prevOx = curOx;
     rec.prevOy = curOy;
 
+    /* Flush parent target BEFORE allocating/switching FBO or SW layer */
+    flushBatcher();
+
     if (simpleBlend) {
         int slot = allocFboSlot(ir.width(), ir.height());
         if (slot >= 0) {
-            /* Flush parent frame BEFORE redirecting subsequent draws to the FBO */
             GLuint newFbo = mFboPool[slot].fbo;
-            p_glBindFramebufferOES(GL_FRAMEBUFFER_OES, mCurrentFbo);
-            mBatcher.flush();
-
             p_glBindFramebufferOES(GL_FRAMEBUFFER_OES, newFbo);
             glDisable(GL_SCISSOR_TEST);
             glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
@@ -656,22 +685,10 @@ int N72HwuiCanvas::saveLayer(const SkRect* bounds, const SkPaint* paint, SaveFla
     rec.swBitmap.setConfig(SkBitmap::kARGB_8888_Config, ir.width(), ir.height());
     if (rec.swBitmap.allocPixels()) {
         rec.swBitmap.eraseColor(0);
-        rec.active = true;
+        rec.swCanvas = new SkCanvas(rec.swBitmap);
+        rec.active = (rec.swCanvas != NULL);
         rec.isFbo = false;
         rec.swPaint = paint ? new SkPaint(*paint) : NULL;
-
-        mBatcher.flush();
-        SkMatrix curMat = this->getTotalMatrix();
-        SkRegion curClip = this->getTotalClip();
-        curClip.translate(-ir.fLeft, -ir.fTop);
-        SkMatrix layerMat;
-        layerMat.setTranslate(SkIntToScalar(-ir.fLeft), SkIntToScalar(-ir.fTop));
-        layerMat.preConcat(curMat);
-
-        SkDevice* swDev = new SkDevice(rec.swBitmap);
-        this->setDevice(swDev)->unref();
-        this->SkCanvas::clipRegion(curClip, SkRegion::kReplace_Op);
-        this->SkCanvas::setMatrix(layerMat);
     } else {
         rec.active = false;
     }
@@ -680,27 +697,24 @@ int N72HwuiCanvas::saveLayer(const SkRect* bounds, const SkPaint* paint, SaveFla
 
 void N72HwuiCanvas::restore()
 {
-    if (mLayerDepth <= 0) {
+    if (mLayerDepth <= 0 || mLayers[mLayerDepth - 1].saveCount != this->getSaveCount()) {
         this->SkCanvas::restore();
         return;
     }
     LayerRec rec = mLayers[--mLayerDepth];
 
-    if (!rec.isLayer || !rec.active) {
+    if (!rec.active) {
         this->SkCanvas::restore();
         return;
     }
 
     if (rec.isFbo) {
-        mBatcher.flush();
+        flushBatcher();
         p_glBindFramebufferOES(GL_FRAMEBUFFER_OES, rec.prevFbo);
         mCurrentFbo = rec.prevFbo;
         mBatcher.beginFrame(rec.prevVw, rec.prevVh, rec.prevOx, rec.prevOy);
 
-        FboSlot& slot = mFboPool[rec.fboIdx];
-        GLuint fboTex = slot.tex;
-        slot.inUse = false;
-
+        GLuint fboTex = mFboPool[rec.fboIdx].tex;
         this->SkCanvas::restore();
 
         float xy[8] = {
@@ -719,10 +733,15 @@ void N72HwuiCanvas::restore()
         uint8_t a = rec.alpha;
         uint8_t rgba[4] = { a, a, a, a };
         emitClippedQuad(fboTex, rec.blendSrc, rec.blendDst, xy, uv, rgba);
+        /* Composite immediately before returning FBO slot to the pool */
+        flushBatcher();
+        mFboPool[rec.fboIdx].inUse = false;
         return;
     }
 
     /* Software fallback layer restore */
+    delete rec.swCanvas;
+    rec.swCanvas = NULL;
     this->SkCanvas::restore();
     mBatcher.beginFrame(rec.prevVw, rec.prevVh, rec.prevOx, rec.prevOy);
 
@@ -732,13 +751,17 @@ void N72HwuiCanvas::restore()
         SkAutoLockPixels alp(rec.swBitmap);
         const uint32_t* px = (const uint32_t*)rec.swBitmap.getPixels();
         if (px) {
+            if (mScratchPending >= N72OpCache::SCRATCH_SLOTS) {
+                flushBatcher();
+            }
             GLuint tex = mOpCache.uploadScratch(w, h, px);
             if (tex) {
+                mScratchPending++;
                 float xy[8] = {
                     (float)rec.bounds.fLeft,  (float)rec.bounds.fTop,
-                    (float)rec.bounds.fRight, (float)rec.bounds.fTop,
-                    (float)rec.bounds.fRight, (float)rec.bounds.fBottom,
-                    (float)rec.bounds.fLeft,  (float)rec.bounds.fBottom
+                    (float)(rec.bounds.fLeft + w), (float)rec.bounds.fTop,
+                    (float)(rec.bounds.fLeft + w), (float)(rec.bounds.fTop + h),
+                    (float)rec.bounds.fLeft,  (float)(rec.bounds.fTop + h)
                 };
                 static const float uv[8] = { 0, 0, 1, 0, 1, 1, 0, 1 };
                 uint8_t a = rec.swPaint ? (uint8_t)rec.swPaint->getAlpha() : 255;
@@ -841,7 +864,10 @@ void N72HwuiCanvas::runFallback(FallbackKind kind, const SkRect* localBounds,
     sw.concat(this->getTotalMatrix());
 
     SkPaint fallbackPaint;
-    const SkPaint& p = paint ? *paint : fallbackPaint;
+    SkPaint p(paint ? *paint : fallbackPaint);
+    if (bsrc != GL_ONE || bdst != GL_ONE_MINUS_SRC_ALPHA) {
+        p.setXfermode(NULL);
+    }
 
     switch (kind) {
     case FB_PAINT:
@@ -858,9 +884,9 @@ void N72HwuiCanvas::runFallback(FallbackKind kind, const SkRect* localBounds,
         break;
     case FB_BITMAP:
         if (args.matrix) {
-            sw.drawBitmapMatrix(*args.bitmap, *args.matrix, paint);
+            sw.drawBitmapMatrix(*args.bitmap, *args.matrix, &p);
         } else if (args.rect) {
-            sw.drawBitmapRect(*args.bitmap, args.isrc, *args.rect, paint);
+            sw.drawBitmapRect(*args.bitmap, args.isrc, *args.rect, &p);
         }
         break;
     case FB_TEXT:
@@ -884,7 +910,13 @@ void N72HwuiCanvas::runFallback(FallbackKind kind, const SkRect* localBounds,
     if (cacheKey != 0) {
         tex = mOpCache.uploadCached(cacheKey, w, h, (const uint32_t*)pixels);
     } else {
+        if (mScratchPending >= N72OpCache::SCRATCH_SLOTS) {
+            flushBatcher();
+        }
         tex = mOpCache.uploadScratch(w, h, (const uint32_t*)pixels);
+        if (tex) {
+            mScratchPending++;
+        }
     }
     if (!tex) {
         return;
@@ -954,9 +986,8 @@ void N72HwuiCanvas::drawPaint(const SkPaint& paint)
         this->SkCanvas::drawPaint(paint);
         return;
     }
-    if (mLayerDepth > 0 && mLayers[mLayerDepth - 1].isLayer &&
-        mLayers[mLayerDepth - 1].active && !mLayers[mLayerDepth - 1].isFbo) {
-        this->SkCanvas::drawPaint(paint);
+    if (isInSwLayer()) {
+        prepareSwLayerCanvas()->drawPaint(paint);
         return;
     }
     if (paint.getLooper()) {
@@ -986,11 +1017,19 @@ void N72HwuiCanvas::drawRectSinglePass(const SkRect& rect, const SkPaint& paint)
         return;
     }
 
+    if (paint.getShader() && bsrc == GL_ZERO && bdst == GL_ONE_MINUS_SRC_ALPHA && !isInFboLayer()) {
+        /* Unclipped View fadingEdge pass over screen framebuffer: avoid erasing background */
+        return;
+    }
+
     if (paint.getShader() || paint.getColorFilter() ||
         paint.getMaskFilter() || paint.getPathEffect()) {
         uint64_t key = 14695981039346656037ULL;
         if (paint.getShader()) {
-            float dims[2] = { SkScalarToFloat(rect.width()), SkScalarToFloat(rect.height()) };
+            float dims[4] = {
+                SkScalarToFloat(rect.fLeft), SkScalarToFloat(rect.fTop),
+                SkScalarToFloat(rect.fRight), SkScalarToFloat(rect.fBottom)
+            };
             SkColor c = paint.getColor();
             void* sh = paint.getShader();
             uint32_t st = (uint32_t)paint.getStyle();
@@ -998,6 +1037,16 @@ void N72HwuiCanvas::drawRectSinglePass(const SkRect& rect, const SkPaint& paint)
             key = hash_bytes_64(key, &c, sizeof(c));
             key = hash_bytes_64(key, &sh, sizeof(sh));
             key = hash_bytes_64(key, &st, sizeof(st));
+            key = hash_bytes_64(key, &bsrc, sizeof(bsrc));
+            key = hash_bytes_64(key, &bdst, sizeof(bdst));
+            SkMatrix lm;
+            if (paint.getShader()->getLocalMatrix(&lm)) {
+                float lmVals[9];
+                for (int mi = 0; mi < 9; mi++) {
+                    lmVals[mi] = SkScalarToFloat(lm.get(mi));
+                }
+                key = hash_bytes_64(key, lmVals, sizeof(lmVals));
+            }
         } else {
             key = 0;
         }
@@ -1048,9 +1097,8 @@ void N72HwuiCanvas::drawRectSinglePass(const SkRect& rect, const SkPaint& paint)
 
 void N72HwuiCanvas::drawRect(const SkRect& rect, const SkPaint& paint)
 {
-    if (mLayerDepth > 0 && mLayers[mLayerDepth - 1].isLayer &&
-        mLayers[mLayerDepth - 1].active && !mLayers[mLayerDepth - 1].isFbo) {
-        this->SkCanvas::drawRect(rect, paint);
+    if (isInSwLayer()) {
+        prepareSwLayerCanvas()->drawRect(rect, paint);
         return;
     }
     if (paint.getLooper()) {
@@ -1071,9 +1119,8 @@ void N72HwuiCanvas::drawPoints(PointMode mode, size_t count, const SkPoint pts[]
     if (count == 0 || !pts) {
         return;
     }
-    if (mLayerDepth > 0 && mLayers[mLayerDepth - 1].isLayer &&
-        mLayers[mLayerDepth - 1].active && !mLayers[mLayerDepth - 1].isFbo) {
-        this->SkCanvas::drawPoints(mode, count, pts, paint);
+    if (isInSwLayer()) {
+        prepareSwLayerCanvas()->drawPoints(mode, count, pts, paint);
         return;
     }
 
@@ -1155,9 +1202,8 @@ void N72HwuiCanvas::drawPoints(PointMode mode, size_t count, const SkPoint pts[]
 
 void N72HwuiCanvas::drawPath(const SkPath& path, const SkPaint& paint)
 {
-    if (mLayerDepth > 0 && mLayers[mLayerDepth - 1].isLayer &&
-        mLayers[mLayerDepth - 1].active && !mLayers[mLayerDepth - 1].isFbo) {
-        this->SkCanvas::drawPath(path, paint);
+    if (isInSwLayer()) {
+        prepareSwLayerCanvas()->drawPath(path, paint);
         return;
     }
 
@@ -1290,9 +1336,8 @@ void N72HwuiCanvas::drawBitmapQuad(const SkBitmap& bitmap, const SkIRect* src,
 void N72HwuiCanvas::drawBitmap(const SkBitmap& bitmap, SkScalar left, SkScalar top,
                                const SkPaint* paint)
 {
-    if (mLayerDepth > 0 && mLayers[mLayerDepth - 1].isLayer &&
-        mLayers[mLayerDepth - 1].active && !mLayers[mLayerDepth - 1].isFbo) {
-        this->SkCanvas::drawBitmap(bitmap, left, top, paint);
+    if (isInSwLayer()) {
+        prepareSwLayerCanvas()->drawBitmap(bitmap, left, top, paint);
         return;
     }
     SkRect dst;
@@ -1305,9 +1350,8 @@ void N72HwuiCanvas::drawBitmap(const SkBitmap& bitmap, SkScalar left, SkScalar t
 void N72HwuiCanvas::drawBitmapRect(const SkBitmap& bitmap, const SkIRect* src,
                                    const SkRect& dst, const SkPaint* paint)
 {
-    if (mLayerDepth > 0 && mLayers[mLayerDepth - 1].isLayer &&
-        mLayers[mLayerDepth - 1].active && !mLayers[mLayerDepth - 1].isFbo) {
-        this->SkCanvas::drawBitmapRect(bitmap, src, dst, paint);
+    if (isInSwLayer()) {
+        prepareSwLayerCanvas()->drawBitmapRect(bitmap, src, dst, paint);
         return;
     }
     drawBitmapQuad(bitmap, src, dst, this->getTotalMatrix(), paint);
@@ -1316,9 +1360,8 @@ void N72HwuiCanvas::drawBitmapRect(const SkBitmap& bitmap, const SkIRect* src,
 void N72HwuiCanvas::drawBitmapMatrix(const SkBitmap& bitmap, const SkMatrix& m,
                                      const SkPaint* paint)
 {
-    if (mLayerDepth > 0 && mLayers[mLayerDepth - 1].isLayer &&
-        mLayers[mLayerDepth - 1].active && !mLayers[mLayerDepth - 1].isFbo) {
-        this->SkCanvas::drawBitmapMatrix(bitmap, m, paint);
+    if (isInSwLayer()) {
+        prepareSwLayerCanvas()->drawBitmapMatrix(bitmap, m, paint);
         return;
     }
     SkMatrix combined;
@@ -1331,9 +1374,8 @@ void N72HwuiCanvas::drawBitmapMatrix(const SkBitmap& bitmap, const SkMatrix& m,
 void N72HwuiCanvas::drawSprite(const SkBitmap& bitmap, int left, int top,
                                const SkPaint* paint)
 {
-    if (mLayerDepth > 0 && mLayers[mLayerDepth - 1].isLayer &&
-        mLayers[mLayerDepth - 1].active && !mLayers[mLayerDepth - 1].isFbo) {
-        this->SkCanvas::drawSprite(bitmap, left, top, paint);
+    if (isInSwLayer()) {
+        prepareSwLayerCanvas()->drawSprite(bitmap, left, top, paint);
         return;
     }
     SkMatrix id;
@@ -1443,7 +1485,8 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
             fy += SkFixedToFloat(gm.fAdvanceY);
         }
 
-        const N72GlyphEntry* ent = mGlyphAtlas.lookupOrUpload(paint, gc, gid);
+        const N72GlyphEntry* ent = mGlyphAtlas.lookupOrUpload(paint, gc, gid,
+                                                            beforeAtlasResetCb, this);
         if (!ent || ent->empty) {
             continue;
         }
@@ -1485,9 +1528,8 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
 void N72HwuiCanvas::drawText(const void* text, size_t byteLength, SkScalar x,
                              SkScalar y, const SkPaint& paint)
 {
-    if (mLayerDepth > 0 && mLayers[mLayerDepth - 1].isLayer &&
-        mLayers[mLayerDepth - 1].active && !mLayers[mLayerDepth - 1].isFbo) {
-        this->SkCanvas::drawText(text, byteLength, x, y, paint);
+    if (isInSwLayer()) {
+        prepareSwLayerCanvas()->drawText(text, byteLength, x, y, paint);
         return;
     }
     if (paint.getLooper()) {
@@ -1505,9 +1547,8 @@ void N72HwuiCanvas::drawText(const void* text, size_t byteLength, SkScalar x,
 void N72HwuiCanvas::drawPosText(const void* text, size_t byteLength,
                                 const SkPoint pos[], const SkPaint& paint)
 {
-    if (mLayerDepth > 0 && mLayers[mLayerDepth - 1].isLayer &&
-        mLayers[mLayerDepth - 1].active && !mLayers[mLayerDepth - 1].isFbo) {
-        this->SkCanvas::drawPosText(text, byteLength, pos, paint);
+    if (isInSwLayer()) {
+        prepareSwLayerCanvas()->drawPosText(text, byteLength, pos, paint);
         return;
     }
     if (paint.getLooper()) {
@@ -1526,9 +1567,8 @@ void N72HwuiCanvas::drawPosTextH(const void* text, size_t byteLength,
                                  const SkScalar xpos[], SkScalar constY,
                                  const SkPaint& paint)
 {
-    if (mLayerDepth > 0 && mLayers[mLayerDepth - 1].isLayer &&
-        mLayers[mLayerDepth - 1].active && !mLayers[mLayerDepth - 1].isFbo) {
-        this->SkCanvas::drawPosTextH(text, byteLength, xpos, constY, paint);
+    if (isInSwLayer()) {
+        prepareSwLayerCanvas()->drawPosTextH(text, byteLength, xpos, constY, paint);
         return;
     }
     if (paint.getLooper()) {
@@ -1547,9 +1587,8 @@ void N72HwuiCanvas::drawTextOnPath(const void* text, size_t byteLength,
                                    const SkPath& path, const SkMatrix* matrix,
                                    const SkPaint& paint)
 {
-    if (mLayerDepth > 0 && mLayers[mLayerDepth - 1].isLayer &&
-        mLayers[mLayerDepth - 1].active && !mLayers[mLayerDepth - 1].isFbo) {
-        this->SkCanvas::drawTextOnPath(text, byteLength, path, matrix, paint);
+    if (isInSwLayer()) {
+        prepareSwLayerCanvas()->drawTextOnPath(text, byteLength, path, matrix, paint);
         return;
     }
     SkRect b = path.getBounds();
@@ -1576,10 +1615,9 @@ void N72HwuiCanvas::drawVertices(VertexMode vmode, int vertexCount,
                                  const uint16_t indices[], int indexCount,
                                  const SkPaint& paint)
 {
-    if (mLayerDepth > 0 && mLayers[mLayerDepth - 1].isLayer &&
-        mLayers[mLayerDepth - 1].active && !mLayers[mLayerDepth - 1].isFbo) {
-        this->SkCanvas::drawVertices(vmode, vertexCount, vertices, texs, colors,
-                                     xmode, indices, indexCount, paint);
+    if (isInSwLayer()) {
+        prepareSwLayerCanvas()->drawVertices(vmode, vertexCount, vertices, texs,
+                                             colors, xmode, indices, indexCount, paint);
         return;
     }
     SkRect b;

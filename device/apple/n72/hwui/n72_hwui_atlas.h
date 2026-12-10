@@ -40,7 +40,9 @@ public:
 
     const N72GlyphEntry* lookupOrUpload(const SkPaint& paint,
                                         SkGlyphCache* cache,
-                                        uint16_t glyphId);
+                                        uint16_t glyphId,
+                                        void (*onBeforeReset)(void*) = NULL,
+                                        void* ctx = NULL);
 
     GLuint texture() const { return mTex; }
     uint32_t hits() const { return mHits; }
@@ -127,7 +129,7 @@ class N72OpCache {
 public:
     enum {
         MAX_BYTES = 1536 * 1024,
-        SCRATCH_SLOTS = 2
+        SCRATCH_SLOTS = 8
     };
 
     N72OpCache();

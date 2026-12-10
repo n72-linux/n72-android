@@ -118,7 +118,9 @@ bool N72GlyphAtlas::allocRect(int w, int h, int* outX, int* outY)
 
 const N72GlyphEntry* N72GlyphAtlas::lookupOrUpload(const SkPaint& paint,
                                                    SkGlyphCache* cache,
-                                                   uint16_t glyphId)
+                                                   uint16_t glyphId,
+                                                   void (*onBeforeReset)(void*),
+                                                   void* ctx)
 {
     if (!cache || !ensureTexture()) {
         return NULL;
@@ -161,6 +163,9 @@ const N72GlyphEntry* N72GlyphAtlas::lookupOrUpload(const SkPaint& paint,
 
     mMisses++;
     if (!foundFree) {
+        if (onBeforeReset) {
+            onBeforeReset(ctx);
+        }
         resetPacking();
         freeSlot = start;
     }
@@ -187,6 +192,9 @@ const N72GlyphEntry* N72GlyphAtlas::lookupOrUpload(const SkPaint& paint,
     int gh = (int)glyph.fHeight;
     int ax = 0, ay = 0;
     if (!allocRect(gw, gh, &ax, &ay)) {
+        if (onBeforeReset) {
+            onBeforeReset(ctx);
+        }
         resetPacking();
         freeSlot = start;
         if (!allocRect(gw, gh, &ax, &ay)) {
