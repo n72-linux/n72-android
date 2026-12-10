@@ -9,3 +9,5 @@ selftest/n72_android_selftest
 runtime/n72-input-bridge
 runtime/n72-input-bridge-host-test
 hal/*/*.o
+__pycache__/
+*.pyc

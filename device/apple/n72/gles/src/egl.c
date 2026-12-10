@@ -1463,7 +1463,7 @@ void n72_egl_bump_window_gen(void)
 
 int n72_egl_surface_native_visual(struct egl_surface *s)
 {
-	return (s && s->cfg) ? (int)s->cfg->native_visual : HAL_PIXEL_FORMAT_RGBA_8888;
+	return (s && s->cfg) ? (int)s->cfg->visual : HAL_PIXEL_FORMAT_RGBA_8888;
 }
 
 void n72_egl_surface_set_size(struct egl_surface *s, uint32_t w, uint32_t h)
