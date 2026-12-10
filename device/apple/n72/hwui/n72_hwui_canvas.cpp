@@ -865,6 +865,7 @@ void N72HwuiCanvas::runFallback(FallbackKind kind, const SkRect* localBounds,
 
     SkPaint fallbackPaint;
     SkPaint p(paint ? *paint : fallbackPaint);
+    p.setLooper(NULL);
     if (bsrc != GL_ONE || bdst != GL_ONE_MINUS_SRC_ALPHA) {
         p.setXfermode(NULL);
     }
@@ -990,13 +991,14 @@ void N72HwuiCanvas::drawPaint(const SkPaint& paint)
         prepareSwLayerCanvas()->drawPaint(paint);
         return;
     }
-    if (paint.getLooper()) {
+    if (SkDrawLooper* looper = paint.getLooper()) {
         SkPaint tmp(paint);
-        paint.getLooper()->init(this, &tmp);
-        while (paint.getLooper()->next()) {
+        tmp.setLooper(NULL);
+        looper->init(this, &tmp);
+        while (looper->next()) {
             drawPaintSinglePass(tmp);
         }
-        paint.getLooper()->restore();
+        looper->restore();
         return;
     }
     drawPaintSinglePass(paint);
@@ -1101,13 +1103,14 @@ void N72HwuiCanvas::drawRect(const SkRect& rect, const SkPaint& paint)
         prepareSwLayerCanvas()->drawRect(rect, paint);
         return;
     }
-    if (paint.getLooper()) {
+    if (SkDrawLooper* looper = paint.getLooper()) {
         SkPaint tmp(paint);
-        paint.getLooper()->init(this, &tmp);
-        while (paint.getLooper()->next()) {
+        tmp.setLooper(NULL);
+        looper->init(this, &tmp);
+        while (looper->next()) {
             drawRectSinglePass(rect, tmp);
         }
-        paint.getLooper()->restore();
+        looper->restore();
         return;
     }
     drawRectSinglePass(rect, paint);
@@ -1532,13 +1535,14 @@ void N72HwuiCanvas::drawText(const void* text, size_t byteLength, SkScalar x,
         prepareSwLayerCanvas()->drawText(text, byteLength, x, y, paint);
         return;
     }
-    if (paint.getLooper()) {
+    if (SkDrawLooper* looper = paint.getLooper()) {
         SkPaint tmp(paint);
-        paint.getLooper()->init(this, &tmp);
-        while (paint.getLooper()->next()) {
+        tmp.setLooper(NULL);
+        looper->init(this, &tmp);
+        while (looper->next()) {
             drawTextCore(text, byteLength, x, y, NULL, NULL, 0, 0, tmp);
         }
-        paint.getLooper()->restore();
+        looper->restore();
         return;
     }
     drawTextCore(text, byteLength, x, y, NULL, NULL, 0, 0, paint);
@@ -1551,13 +1555,14 @@ void N72HwuiCanvas::drawPosText(const void* text, size_t byteLength,
         prepareSwLayerCanvas()->drawPosText(text, byteLength, pos, paint);
         return;
     }
-    if (paint.getLooper()) {
+    if (SkDrawLooper* looper = paint.getLooper()) {
         SkPaint tmp(paint);
-        paint.getLooper()->init(this, &tmp);
-        while (paint.getLooper()->next()) {
+        tmp.setLooper(NULL);
+        looper->init(this, &tmp);
+        while (looper->next()) {
             drawTextCore(text, byteLength, 0, 0, pos, NULL, 0, 1, tmp);
         }
-        paint.getLooper()->restore();
+        looper->restore();
         return;
     }
     drawTextCore(text, byteLength, 0, 0, pos, NULL, 0, 1, paint);
@@ -1571,13 +1576,14 @@ void N72HwuiCanvas::drawPosTextH(const void* text, size_t byteLength,
         prepareSwLayerCanvas()->drawPosTextH(text, byteLength, xpos, constY, paint);
         return;
     }
-    if (paint.getLooper()) {
+    if (SkDrawLooper* looper = paint.getLooper()) {
         SkPaint tmp(paint);
-        paint.getLooper()->init(this, &tmp);
-        while (paint.getLooper()->next()) {
+        tmp.setLooper(NULL);
+        looper->init(this, &tmp);
+        while (looper->next()) {
             drawTextCore(text, byteLength, 0, 0, NULL, xpos, constY, 2, tmp);
         }
-        paint.getLooper()->restore();
+        looper->restore();
         return;
     }
     drawTextCore(text, byteLength, 0, 0, NULL, xpos, constY, 2, paint);
@@ -1619,6 +1625,92 @@ void N72HwuiCanvas::drawVertices(VertexMode vmode, int vertexCount,
         prepareSwLayerCanvas()->drawVertices(vmode, vertexCount, vertices, texs,
                                              colors, xmode, indices, indexCount, paint);
         return;
+    }
+    if (vmode == kTriangles_VertexMode && vertices != NULL && vertexCount > 0 &&
+        !paint.getColorFilter() && !paint.getMaskFilter() &&
+        !paint.getPathEffect() && !paint.getLooper()) {
+        bool skip = false;
+        GLenum bsrc = GL_ONE, bdst = GL_ONE_MINUS_SRC_ALPHA;
+        if (map_xfermode(&paint, &bsrc, &bdst, &skip)) {
+            if (skip) {
+                return;
+            }
+            if (texs != NULL && paint.getShader() != NULL) {
+                SkBitmap bm;
+                SkMatrix shaderM;
+                if (paint.getShader()->asABitmap(&bm, &shaderM, NULL) &&
+                    shaderM.isIdentity() && !bm.empty() &&
+                    bm.width() > 0 && bm.height() > 0) {
+                    N72TexInfo ti;
+                    if (mTexCache.acquire(bm, &ti)) {
+                        int triIndices = (indices && indexCount > 0)
+                                             ? (indexCount - (indexCount % 3))
+                                             : (vertexCount - (vertexCount % 3));
+                        if (triIndices <= 0) {
+                            return;
+                        }
+                        N72Vertex stackVerts[96];
+                        N72Vertex* heapVerts = NULL;
+                        N72Vertex* out = stackVerts;
+                        if (triIndices > 96) {
+                            heapVerts = (N72Vertex*)malloc((size_t)triIndices * sizeof(N72Vertex));
+                            out = heapVerts;
+                        }
+                        if (out) {
+                            float invW = ti.uScale / (float)bm.width();
+                            float invH = ti.vScale / (float)bm.height();
+                            uint8_t pa = (uint8_t)paint.getAlpha();
+                            const SkMatrix& m = this->getTotalMatrix();
+                            uint8_t baseRgba[4];
+                            if (ti.isAlphaOnly) {
+                                SkColor col = paint.getColor();
+                                baseRgba[0] = (uint8_t)(((uint32_t)SkColorGetR(col) * pa + 127u) / 255u);
+                                baseRgba[1] = (uint8_t)(((uint32_t)SkColorGetG(col) * pa + 127u) / 255u);
+                                baseRgba[2] = (uint8_t)(((uint32_t)SkColorGetB(col) * pa + 127u) / 255u);
+                                baseRgba[3] = pa;
+                            } else {
+                                baseRgba[0] = pa;
+                                baseRgba[1] = pa;
+                                baseRgba[2] = pa;
+                                baseRgba[3] = pa;
+                            }
+                            bool ok = true;
+                            for (int i = 0; i < triIndices; i++) {
+                                int vi = (indices && indexCount > 0) ? (int)indices[i] : i;
+                                if (vi < 0 || vi >= vertexCount) {
+                                    ok = false;
+                                    break;
+                                }
+                                SkPoint dp;
+                                m.mapPoints(&dp, &vertices[vi], 1);
+                                out[i].x = SkScalarToFloat(dp.fX);
+                                out[i].y = SkScalarToFloat(dp.fY);
+                                out[i].u = SkScalarToFloat(texs[vi].fX) * invW;
+                                out[i].v = SkScalarToFloat(texs[vi].fY) * invH;
+                                if (colors != NULL) {
+                                    uint32_t ca = ((uint32_t)SkColorGetA(colors[vi]) * (uint32_t)pa + 127u) / 255u;
+                                    out[i].r = (uint8_t)(((uint32_t)SkColorGetR(colors[vi]) * ca + 127u) / 255u);
+                                    out[i].g = (uint8_t)(((uint32_t)SkColorGetG(colors[vi]) * ca + 127u) / 255u);
+                                    out[i].b = (uint8_t)(((uint32_t)SkColorGetB(colors[vi]) * ca + 127u) / 255u);
+                                    out[i].a = (uint8_t)ca;
+                                } else {
+                                    out[i].r = baseRgba[0];
+                                    out[i].g = baseRgba[1];
+                                    out[i].b = baseRgba[2];
+                                    out[i].a = baseRgba[3];
+                                }
+                            }
+                            if (ok) {
+                                emitClippedTriangles(ti.tex, bsrc, bdst, out, (uint32_t)triIndices);
+                                free(heapVerts);
+                                return;
+                            }
+                            free(heapVerts);
+                        }
+                    }
+                }
+            }
+        }
     }
     SkRect b;
     if (vertexCount > 0 && vertices) {
