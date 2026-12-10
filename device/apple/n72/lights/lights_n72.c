@@ -19,13 +19,15 @@
 #define BACKLIGHT_PATH "/sys/class/backlight/n72-backlight/brightness"
 #define BL_POWER_PATH "/sys/class/backlight/n72-backlight/bl_power"
 #define MAX_BRIGHTNESS_PATH "/sys/class/backlight/n72-backlight/max_brightness"
+#define PANEL_POWER_PATH "/sys/devices/platform/soc/38900000.lcd/panel_power"
 #define DEFAULT_MAX_BRIGHTNESS 245
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_max_brightness = DEFAULT_MAX_BRIGHTNESS;
 static int g_last_brightness = -1;
+static int g_panel_off = 0;
 
-static int read_int(const char *path, int fallback)
+static int read_int_exact(const char *path, int fallback)
 {
     int fd = open(path, O_RDONLY);
     char buf[32];
@@ -38,7 +40,12 @@ static int read_int(const char *path, int fallback)
     if (n <= 0)
         return fallback;
     buf[n] = '\0';
-    int val = atoi(buf);
+    return atoi(buf);
+}
+
+static int read_int(const char *path, int fallback)
+{
+    int val = read_int_exact(path, fallback);
     return val > 0 ? val : fallback;
 }
 
@@ -60,19 +67,31 @@ static int write_int(const char *path, int value)
     return err;
 }
 
-static void write_int_optional(const char *path, int value)
+static int write_int_optional_rc(const char *path, int value)
 {
     int fd = open(path, O_WRONLY);
     char buf[16];
     int len;
+    int err = 0;
 
-    if (fd < 0)
-        return;
+    if (fd < 0) {
+        err = -errno;
+        if (errno != ENOENT)
+            LOGW("optional write failed to open %s=%d (%s)", path, value, strerror(errno));
+        return err;
+    }
     len = snprintf(buf, sizeof(buf), "%d\n", value);
     if (write(fd, buf, len) < 0) {
-        /* Best-effort sysfs hint */
+        err = -errno;
+        LOGW("optional write failed on %s=%d (%s)", path, value, strerror(errno));
     }
     close(fd);
+    return err;
+}
+
+static void write_int_optional(const char *path, int value)
+{
+    (void)write_int_optional_rc(path, value);
 }
 
 static int rgb_to_brightness(struct light_state_t const *state)
@@ -102,13 +121,36 @@ static int set_light_backlight(struct light_device_t *dev,
         pthread_mutex_unlock(&g_lock);
         return 0;
     }
-    int was_off = (g_last_brightness <= 0);
-    int rc = write_int(BACKLIGHT_PATH, scaled);
-    if (rc == 0) {
-        if (scaled > 0 && was_off)
-            write_int_optional(BL_POWER_PATH, 0);
-        g_last_brightness = scaled;
+
+    int rc;
+    if (scaled == 0) {
+        rc = write_int(BACKLIGHT_PATH, 0);
+        int panel_rc = write_int_optional_rc(PANEL_POWER_PATH, 0);
+        if (panel_rc != 0)
+            write_int_optional(BL_POWER_PATH, 4);
+        if (rc == 0) {
+            g_last_brightness = 0;
+            g_panel_off = 1;
+            LOGI("screen off (panel_power=%s)", panel_rc == 0 ? "0" : "fallback-bl_power");
+        }
+    } else if (g_panel_off || g_last_brightness == 0) {
+        rc = write_int(BACKLIGHT_PATH, scaled);
+        int panel_rc = write_int_optional_rc(PANEL_POWER_PATH, 1);
+        write_int_optional(BL_POWER_PATH, 0);
+        if (panel_rc != 0)
+            rc = write_int(BACKLIGHT_PATH, scaled);
+        if (rc == 0) {
+            g_last_brightness = scaled;
+            g_panel_off = 0;
+            LOGI("screen on (brightness=%d panel_power=%s)",
+                 scaled, panel_rc == 0 ? "1" : "fallback-bl_power");
+        }
+    } else {
+        rc = write_int(BACKLIGHT_PATH, scaled);
+        if (rc == 0)
+            g_last_brightness = scaled;
     }
+
     pthread_mutex_unlock(&g_lock);
     return rc;
 }
@@ -132,6 +174,9 @@ static int open_lights(const struct hw_module_t *module,
         return -ENOMEM;
 
     g_max_brightness = read_int(MAX_BRIGHTNESS_PATH, DEFAULT_MAX_BRIGHTNESS);
+    pthread_mutex_lock(&g_lock);
+    g_panel_off = (read_int_exact(PANEL_POWER_PATH, 1) == 0);
+    pthread_mutex_unlock(&g_lock);
 
     dev->common.tag = HARDWARE_DEVICE_TAG;
     dev->common.version = 0;

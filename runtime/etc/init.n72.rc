@@ -115,6 +115,10 @@ on boot
     chmod 0777 /mnt/sdcard
     chown system system /sys/class/backlight/n72-backlight/brightness
     chmod 0664 /sys/class/backlight/n72-backlight/brightness
+    chown system system /sys/class/backlight/n72-backlight/bl_power
+    chmod 0664 /sys/class/backlight/n72-backlight/bl_power
+    chown system system /sys/devices/platform/soc/38900000.lcd/panel_power
+    chmod 0664 /sys/devices/platform/soc/38900000.lcd/panel_power
     chown system system /sys/devices/faux/lis3lv02d/rate
     chmod 0664 /sys/devices/faux/lis3lv02d/rate
     setprop alsa.mixer.playback.master "Headphone"
