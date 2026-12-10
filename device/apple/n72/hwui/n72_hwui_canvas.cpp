@@ -1982,19 +1982,15 @@ void N72HwuiCanvas::drawSprite(const SkBitmap& bitmap, int left, int top,
 }
 
 struct N72LazyGlyphCache {
-    const SkPaint& fPaint;
-    SkGlyphCache* fCache;
-    N72LazyGlyphCache(const SkPaint& paint) : fPaint(paint), fCache(NULL) {}
-    ~N72LazyGlyphCache() {
-        if (fCache) {
-            SkGlyphCache::AttachCache(fCache);
-        }
-    }
+    const SkPaint& paint;
+    SkAutoGlyphCache* ac;
+    N72LazyGlyphCache(const SkPaint& p) : paint(p), ac(NULL) {}
+    ~N72LazyGlyphCache() { delete ac; }
     SkGlyphCache* get() {
-        if (!fCache) {
-            fCache = fPaint.detachCache(NULL);
+        if (!ac) {
+            ac = new SkAutoGlyphCache(paint, NULL);
         }
-        return fCache;
+        return ac->getCache();
     }
 };
 
