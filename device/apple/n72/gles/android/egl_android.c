@@ -457,14 +457,14 @@ static void swizzle_rgba_to_bgra(const uint32_t *src, uint32_t *dst,
 			uint32_t p1 = s[x + 1];
 			uint32_t p2 = s[x + 2];
 			uint32_t p3 = s[x + 3];
-			d[x]     = (p0 & 0xFF00FF00u) | ((p0 & 0x00FF0000u) >> 16) | ((p0 & 0x000000FFu) << 16) | alpha_or;
-			d[x + 1] = (p1 & 0xFF00FF00u) | ((p1 & 0x00FF0000u) >> 16) | ((p1 & 0x000000FFu) << 16) | alpha_or;
-			d[x + 2] = (p2 & 0xFF00FF00u) | ((p2 & 0x00FF0000u) >> 16) | ((p2 & 0x000000FFu) << 16) | alpha_or;
-			d[x + 3] = (p3 & 0xFF00FF00u) | ((p3 & 0x00FF0000u) >> 16) | ((p3 & 0x000000FFu) << 16) | alpha_or;
+			d[x]     = (p0 & 0xFF00FF00u) | (((p0 << 16) | (p0 >> 16)) & 0x00FF00FFu) | alpha_or;
+			d[x + 1] = (p1 & 0xFF00FF00u) | (((p1 << 16) | (p1 >> 16)) & 0x00FF00FFu) | alpha_or;
+			d[x + 2] = (p2 & 0xFF00FF00u) | (((p2 << 16) | (p2 >> 16)) & 0x00FF00FFu) | alpha_or;
+			d[x + 3] = (p3 & 0xFF00FF00u) | (((p3 << 16) | (p3 >> 16)) & 0x00FF00FFu) | alpha_or;
 		}
 		for (; x < w; x++) {
 			uint32_t px = s[x];
-			d[x] = (px & 0xFF00FF00u) | ((px & 0x00FF0000u) >> 16) | ((px & 0x000000FFu) << 16) | alpha_or;
+			d[x] = (px & 0xFF00FF00u) | (((px << 16) | (px >> 16)) & 0x00FF00FFu) | alpha_or;
 		}
 	}
 }

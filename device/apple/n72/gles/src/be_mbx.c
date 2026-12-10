@@ -528,7 +528,17 @@ static void mbx_tex_dirty(struct backend *b, struct gl_texture *t)
 	struct mbx_buf buf = { .cpu = t->store, .gpu = t->gpu, .handle = t->handle,
 			       .size = t->store_size, .cached = !t->rt };
 
-	mbx_clean(m->fd, &buf, 0, t->store_size);
+	if (t->dirty_hi > t->dirty_lo && t->dirty_hi <= t->store_size) {
+		uint32_t lo = t->dirty_lo & ~31u;
+		uint32_t hi = (t->dirty_hi + 31u) & ~31u;
+		if (hi > t->store_size)
+			hi = t->store_size;
+		mbx_clean(m->fd, &buf, lo, hi - lo);
+	} else {
+		mbx_clean(m->fd, &buf, 0, t->store_size);
+	}
+	t->dirty_lo = 0;
+	t->dirty_hi = 0;
 }
 
 /*

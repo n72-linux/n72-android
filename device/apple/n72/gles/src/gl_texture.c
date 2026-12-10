@@ -80,6 +80,13 @@ static void tex_sync(struct gl_context *c, struct gl_texture *t)
 		gl_gpu_sync(c);
 }
 
+static inline void tex_mark_dirty_all(struct gl_texture *t)
+{
+	t->dirty = 1;
+	t->dirty_lo = 0;
+	t->dirty_hi = t->store_size;
+}
+
 static void tex_release_store(struct gl_context *c, struct gl_texture *t)
 {
 	if (t->external) {
@@ -112,6 +119,9 @@ static void tex_release_store(struct gl_context *c, struct gl_texture *t)
 	t->levels = 0;
 	t->mip_mask = 0;
 	t->complete = 0;
+	t->dirty = 0;
+	t->dirty_lo = 0;
+	t->dirty_hi = 0;
 	t->has_alpha = 0;
 	t->rt = 0;		/* re-laid-out again if it is still attached (gl_tex_make_rt) */
 	t->ext.valid = 0;
@@ -303,7 +313,7 @@ static int tex_evict_one(struct gl_context *c, const struct gl_texture *skip, in
 	best->handle = 0;
 	best->cpu_backup = bak;
 	best->evicted = 1;
-	best->dirty = 1;
+	tex_mark_dirty_all(best);
 	best->gen++;
 #ifdef N72_GLES_DEBUG
 	tex_lru_stats_init();
@@ -376,7 +386,7 @@ static int tex_ensure_resident(struct gl_context *c, struct gl_texture *t)
 	free(bak);
 	t->cpu_backup = NULL;
 	t->evicted = 0;
-	t->dirty = 1;
+	tex_mark_dirty_all(t);
 	t->gen++;
 	tex_check_complete(t);
 	c->state_dirty |= 2;
@@ -1147,7 +1157,7 @@ GL_API void GL_APIENTRY glTexImage2D(GLenum target, GLint level, GLint internalf
 				t->mip_mask |= (uint16_t)(1u << (i + 1));
 			}
 		}
-		t->dirty = 1;
+		tex_mark_dirty_all(t);
 		t->ext.valid = 0;
 		t->gen++;
 		tex_check_complete(t);
@@ -1175,7 +1185,7 @@ GL_API void GL_APIENTRY glTexImage2D(GLenum target, GLint level, GLint internalf
 	if (pixels)
 		store_rect(c, t, level, 0, 0, w, h, format, type, pixels);
 	t->mip_mask |= (uint16_t)(1u << level);
-	t->dirty = 1;
+	tex_mark_dirty_all(t);
 	t->ext.valid = 0;
 	t->gen++;
 	tex_check_complete(t);
@@ -1224,7 +1234,40 @@ GL_API void GL_APIENTRY glTexSubImage2D(GLenum target, GLint level, GLint x, GLi
 		tex_check_complete(t);
 		c->state_dirty |= 2;
 	}
-	t->dirty = 1;
+	if (t->generate_mipmap || t->w < 8 || t->h < 8 || w <= 0 || h <= 0) {
+		tex_mark_dirty_all(t);
+	} else {
+		uint32_t bpp = pixfmt_bpp(t->fmt);
+		uint32_t lo = 0, hi = t->store_size;
+		if (!t->twiddled) {
+			int st = t->sw >> level;
+			if (st < 16)
+				st = 16;
+			lo = t->level_off[level] + ((uint32_t)y * (uint32_t)st + (uint32_t)x) * bpp;
+			hi = t->level_off[level] + ((uint32_t)(y + h - 1) * (uint32_t)st + (uint32_t)(x + w)) * bpp;
+		} else {
+			int tlw = t->lw - level;
+			int tlh = t->lh - level;
+			if (tlw < 0)
+				tlw = 0;
+			if (tlh < 0)
+				tlh = 0;
+			lo = t->level_off[level] + pixfmt_twiddle(x, y, tlw, tlh) * bpp;
+			hi = t->level_off[level] + (pixfmt_twiddle(x + w - 1, y + h - 1, tlw, tlh) + 1u) * bpp;
+		}
+		if (hi > t->store_size || lo >= hi) {
+			tex_mark_dirty_all(t);
+		} else if (t->dirty && t->dirty_hi > t->dirty_lo) {
+			if (lo < t->dirty_lo)
+				t->dirty_lo = lo;
+			if (hi > t->dirty_hi)
+				t->dirty_hi = hi;
+		} else {
+			t->dirty = 1;
+			t->dirty_lo = lo;
+			t->dirty_hi = hi;
+		}
+	}
 	t->ext.valid = 0;
 }
 
@@ -1411,7 +1454,7 @@ GL_API void GL_APIENTRY glCompressedTexImage2D(GLenum target, GLint level, GLenu
 			for (l = 0; l < nlevels && l < t->levels; l++)
 				t->mip_mask |= (uint16_t)(1u << l);
 		}
-		t->dirty = 1;
+		tex_mark_dirty_all(t);
 		t->ext.valid = 0;
 		t->gen++;
 		tex_check_complete(t);
@@ -1469,7 +1512,7 @@ GL_API void GL_APIENTRY glCompressedTexImage2D(GLenum target, GLint level, GLenu
 		t->mip_mask = 1;
 		if (data)
 			memcpy(t->store, data, expected);
-		t->dirty = 1;
+		tex_mark_dirty_all(t);
 		t->ext.valid = 0;
 		t->gen++;
 		tex_check_complete(t);
@@ -1496,7 +1539,7 @@ GL_API void GL_APIENTRY glCompressedTexImage2D(GLenum target, GLint level, GLenu
 	if (data)
 		memcpy((uint8_t *)t->store + t->level_off[level], data, expected);
 	t->mip_mask |= (uint16_t)(1u << level);
-	t->dirty = 1;
+	tex_mark_dirty_all(t);
 	t->ext.valid = 0;
 	t->gen++;
 	tex_check_complete(t);
@@ -1537,7 +1580,7 @@ GL_API void GL_APIENTRY glCompressedTexSubImage2D(GLenum target, GLint level, GL
 	if (t->name)
 		t->lru_seq = tex_lru_next(c);
 	memcpy((uint8_t *)t->store + t->level_off[level], data, expected);
-	t->dirty = 1;
+	tex_mark_dirty_all(t);
 	t->ext.valid = 0;
 }
 
@@ -1557,7 +1600,7 @@ void gl_tex_generate_mipmap(struct gl_context *c, struct gl_texture *t)
 		gen_mip_level(c, t, i);
 		t->mip_mask |= (uint16_t)(1u << (i + 1));
 	}
-	t->dirty = 1;
+	tex_mark_dirty_all(t);
 	t->ext.valid = 0;
 	t->gen++;
 	tex_check_complete(t);
@@ -1613,7 +1656,7 @@ int gl_tex_make_rt(struct gl_context *c, struct gl_texture *t)
 				     keep[(size_t)y * t->sw + x]);
 	free(keep);
 	t->texclass = oldclass == BE_TEXCLASS_RGB || oldclass == BE_TEXCLASS_L ? BE_TEXCLASS_RGB : BE_TEXCLASS_RGBA;
-	t->dirty = 1;
+	tex_mark_dirty_all(t);
 	t->ext.valid = 0;
 	t->gen++;
 	tex_check_complete(t);

@@ -19,7 +19,8 @@ LOCAL_C_INCLUDES := \
 
 LOCAL_CFLAGS := \
 	-std=gnu99 \
-	-O2 \
+	-O3 \
+	-fomit-frame-pointer \
 	-fno-stack-protector \
 	-ffunction-sections \
 	-fdata-sections \

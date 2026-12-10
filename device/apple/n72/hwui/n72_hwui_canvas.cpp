@@ -178,6 +178,74 @@ static bool lookup_linear_gradient(const void* shader, N72LinearGrad* out)
     return false;
 }
 
+struct N72AxisGrad {
+    bool vertical;
+    int count;
+    float stops[MAX_GRAD_STOPS];
+    uint32_t cols[MAX_GRAD_STOPS];
+};
+
+static bool prepare_axis_linear_grad(const SkPaint& paint, N72AxisGrad* out)
+{
+    SkShader* shader = paint.getShader();
+    if (!shader || paint.getStyle() != SkPaint::kFill_Style ||
+        paint.getColorFilter() || paint.getMaskFilter() || paint.getPathEffect()) {
+        return false;
+    }
+
+    N72LinearGrad grad;
+    if (!lookup_linear_gradient(shader, &grad)) {
+        return false;
+    }
+    if (grad.tileMode != SkShader::kClamp_TileMode ||
+        grad.count < 2 || grad.count > MAX_GRAD_STOPS) {
+        return false;
+    }
+
+    float gx0 = grad.x0, gy0 = grad.y0;
+    float gx1 = grad.x1, gy1 = grad.y1;
+    SkMatrix lm;
+    if (shader->getLocalMatrix(&lm)) {
+        if (lm.getType() & SkMatrix::kPerspective_Mask) {
+            return false;
+        }
+        SkPoint pts[2];
+        pts[0].set(SkFloatToScalar(gx0), SkFloatToScalar(gy0));
+        pts[1].set(SkFloatToScalar(gx1), SkFloatToScalar(gy1));
+        lm.mapPoints(pts, 2);
+        gx0 = SkScalarToFloat(pts[0].fX);
+        gy0 = SkScalarToFloat(pts[0].fY);
+        gx1 = SkScalarToFloat(pts[1].fX);
+        gy1 = SkScalarToFloat(pts[1].fY);
+    }
+
+    bool vertical = (fabsf(gx1 - gx0) < 1e-3f && fabsf(gy1 - gy0) > 1e-3f);
+    bool horizontal = (!vertical && fabsf(gy1 - gy0) < 1e-3f && fabsf(gx1 - gx0) > 1e-3f);
+    if (!vertical && !horizontal) {
+        return false;
+    }
+
+    float a0 = vertical ? gy0 : gx0;
+    float a1 = vertical ? gy1 : gx1;
+    float span = a1 - a0;
+    int n = grad.count;
+    out->vertical = vertical;
+    out->count = n;
+    if (span > 0.0f) {
+        for (int i = 0; i < n; i++) {
+            out->stops[i] = a0 + grad.pos[i] * span;
+            out->cols[i] = grad.colors[i];
+        }
+    } else {
+        for (int i = 0; i < n; i++) {
+            int srcIdx = (n - 1) - i;
+            out->stops[i] = a0 + grad.pos[srcIdx] * span;
+            out->cols[i] = grad.colors[srcIdx];
+        }
+    }
+    return true;
+}
+
 static void eval_grad_color(float axisPos, const float stops[], const uint32_t colors[],
                             int count, uint32_t paintAlpha,
                             uint8_t outRgba[4], uint8_t* outStraightAlpha)
@@ -309,6 +377,7 @@ private:
     void mapRectCorners(const SkMatrix& m, float l, float t, float r, float b, float xy[8]);
     bool tryDrawLinearGradientRect(float l, float t, float r, float b,
                                    const SkPaint& paint, GLenum bsrc, GLenum bdst);
+    bool tryDrawConvexFillPath(const SkPath& path, const SkPaint& paint);
     void drawRectSinglePass(const SkRect& rect, const SkPaint& paint);
     void drawPaintSinglePass(const SkPaint& paint);
     void drawBitmapQuad(const SkBitmap& bitmap, const SkIRect* src,
@@ -555,6 +624,74 @@ void N72HwuiCanvas::mapRectCorners(const SkMatrix& m, float l, float t, float r,
     }
 }
 
+static float bilerp_corner(float c0, float c1, float c2, float c3, float tx, float ty)
+{
+    float top = c0 + (c1 - c0) * tx;
+    float bot = c3 + (c2 - c3) * tx;
+    return top + (bot - top) * ty;
+}
+
+static bool clip_axis_aligned_quad(float xy[8], float uv[8], bool hasUv,
+                                   uint8_t rgba[16], bool perVertexColor,
+                                   float cl, float ct, float cr, float cb)
+{
+    if (fabsf(xy[1] - xy[3]) >= 1e-4f || fabsf(xy[5] - xy[7]) >= 1e-4f ||
+        fabsf(xy[0] - xy[6]) >= 1e-4f || fabsf(xy[2] - xy[4]) >= 1e-4f ||
+        xy[2] <= xy[0] || xy[5] <= xy[1]) {
+        return false;
+    }
+
+    float x0 = xy[0], y0 = xy[1], x1 = xy[2], y1 = xy[5];
+    float nx0 = fmaxf(x0, cl), ny0 = fmaxf(y0, ct);
+    float nx1 = fminf(x1, cr), ny1 = fminf(y1, cb);
+    if (nx1 <= nx0 || ny1 <= ny0) {
+        return false;
+    }
+
+    float invW = 1.0f / (x1 - x0);
+    float invH = 1.0f / (y1 - y0);
+    float tx0 = (nx0 - x0) * invW;
+    float tx1 = (nx1 - x0) * invW;
+    float ty0 = (ny0 - y0) * invH;
+    float ty1 = (ny1 - y0) * invH;
+
+    xy[0] = nx0; xy[1] = ny0;
+    xy[2] = nx1; xy[3] = ny0;
+    xy[4] = nx1; xy[5] = ny1;
+    xy[6] = nx0; xy[7] = ny1;
+
+    if (hasUv && uv) {
+        float srcUv[8];
+        memcpy(srcUv, uv, sizeof(srcUv));
+        const float tx[4] = { tx0, tx1, tx1, tx0 };
+        const float ty[4] = { ty0, ty0, ty1, ty1 };
+        for (int i = 0; i < 4; i++) {
+            uv[i * 2 + 0] = bilerp_corner(srcUv[0], srcUv[2], srcUv[4], srcUv[6], tx[i], ty[i]);
+            uv[i * 2 + 1] = bilerp_corner(srcUv[1], srcUv[3], srcUv[5], srcUv[7], tx[i], ty[i]);
+        }
+    }
+
+    if (perVertexColor && rgba) {
+        uint8_t srcRgba[16];
+        memcpy(srcRgba, rgba, sizeof(srcRgba));
+        const float tx[4] = { tx0, tx1, tx1, tx0 };
+        const float ty[4] = { ty0, ty0, ty1, ty1 };
+        for (int i = 0; i < 4; i++) {
+            for (int ch = 0; ch < 4; ch++) {
+                float v = bilerp_corner((float)srcRgba[0 + ch], (float)srcRgba[4 + ch],
+                                        (float)srcRgba[8 + ch], (float)srcRgba[12 + ch],
+                                        tx[i], ty[i]);
+                int iv = (int)(v + 0.5f);
+                if (iv < 0) iv = 0;
+                if (iv > 255) iv = 255;
+                rgba[i * 4 + ch] = (uint8_t)iv;
+            }
+        }
+    }
+
+    return true;
+}
+
 void N72HwuiCanvas::emitClippedQuadInternal(GLuint tex, GLenum src, GLenum dst,
                                             const float xy[8], const float uv[8],
                                             const uint8_t* rgba, bool perVertexColor)
@@ -569,9 +706,55 @@ void N72HwuiCanvas::emitClippedQuadInternal(GLuint tex, GLenum src, GLenum dst,
     int vw = mBatcher.viewWidth();
     int vh = mBatcher.viewHeight();
 
+    float minX = xy[0], maxX = xy[0], minY = xy[1], maxY = xy[1];
+    for (int i = 1; i < 4; i++) {
+        if (xy[i * 2] < minX) minX = xy[i * 2];
+        if (xy[i * 2] > maxX) maxX = xy[i * 2];
+        if (xy[i * 2 + 1] < minY) minY = xy[i * 2 + 1];
+        if (xy[i * 2 + 1] > maxY) maxY = xy[i * 2 + 1];
+    }
+
     if (clip.isRect()) {
         SkIRect r = clip.getBounds();
-        if (r.intersect(ox, oy, ox + vw, oy + vh)) {
+        if (!r.intersect(ox, oy, ox + vw, oy + vh)) {
+            return;
+        }
+        if (maxX <= (float)r.fLeft || minX >= (float)r.fRight ||
+            maxY <= (float)r.fTop  || minY >= (float)r.fBottom) {
+            return;
+        }
+        if (minX >= (float)r.fLeft && maxX <= (float)r.fRight &&
+            minY >= (float)r.fTop  && maxY <= (float)r.fBottom) {
+            if (perVertexColor) {
+                mBatcher.addQuadColors(tex, src, dst, ox, oy, vw, vh, xy, uv, rgba);
+            } else {
+                mBatcher.addQuad(tex, src, dst, ox, oy, vw, vh, xy, uv, rgba);
+            }
+            return;
+        }
+
+        float cxy[8];
+        float cuv[8];
+        uint8_t crgba[16];
+        memcpy(cxy, xy, sizeof(cxy));
+        if (uv) {
+            memcpy(cuv, uv, sizeof(cuv));
+        }
+        if (perVertexColor) {
+            memcpy(crgba, rgba, sizeof(crgba));
+        }
+        if (clip_axis_aligned_quad(cxy, uv ? cuv : NULL, uv != NULL,
+                                   perVertexColor ? crgba : NULL, perVertexColor,
+                                   (float)r.fLeft, (float)r.fTop,
+                                   (float)r.fRight, (float)r.fBottom)) {
+            if (perVertexColor) {
+                mBatcher.addQuadColors(tex, src, dst, ox, oy, vw, vh,
+                                       cxy, uv ? cuv : NULL, crgba);
+            } else {
+                mBatcher.addQuad(tex, src, dst, ox, oy, vw, vh,
+                                 cxy, uv ? cuv : NULL, rgba);
+            }
+        } else {
             if (perVertexColor) {
                 mBatcher.addQuadColors(tex, src, dst, r.fLeft, r.fTop, r.width(), r.height(),
                                        xy, uv, rgba);
@@ -583,13 +766,6 @@ void N72HwuiCanvas::emitClippedQuadInternal(GLuint tex, GLenum src, GLenum dst,
         return;
     }
 
-    float minX = xy[0], maxX = xy[0], minY = xy[1], maxY = xy[1];
-    for (int i = 1; i < 4; i++) {
-        if (xy[i * 2] < minX) minX = xy[i * 2];
-        if (xy[i * 2] > maxX) maxX = xy[i * 2];
-        if (xy[i * 2 + 1] < minY) minY = xy[i * 2 + 1];
-        if (xy[i * 2 + 1] > maxY) maxY = xy[i * 2 + 1];
-    }
     SkIRect qBounds;
     qBounds.set((int)floorf(minX), (int)floorf(minY),
                 (int)ceilf(maxX), (int)ceilf(maxY));
@@ -637,7 +813,25 @@ void N72HwuiCanvas::emitClippedTriangles(GLuint tex, GLenum src, GLenum dst,
 
     if (clip.isRect()) {
         SkIRect r = clip.getBounds();
-        if (r.intersect(ox, oy, ox + vw, oy + vh)) {
+        if (!r.intersect(ox, oy, ox + vw, oy + vh)) {
+            return;
+        }
+        float minX = verts[0].x, maxX = verts[0].x;
+        float minY = verts[0].y, maxY = verts[0].y;
+        for (uint32_t i = 1; i < count; i++) {
+            if (verts[i].x < minX) minX = verts[i].x;
+            if (verts[i].x > maxX) maxX = verts[i].x;
+            if (verts[i].y < minY) minY = verts[i].y;
+            if (verts[i].y > maxY) maxY = verts[i].y;
+        }
+        if (maxX <= (float)r.fLeft || minX >= (float)r.fRight ||
+            maxY <= (float)r.fTop  || minY >= (float)r.fBottom) {
+            return;
+        }
+        if (minX >= (float)r.fLeft && maxX <= (float)r.fRight &&
+            minY >= (float)r.fTop  && maxY <= (float)r.fBottom) {
+            mBatcher.addTriangles(tex, src, dst, ox, oy, vw, vh, verts, count);
+        } else {
             mBatcher.addTriangles(tex, src, dst, r.fLeft, r.fTop, r.width(), r.height(),
                                   verts, count);
         }
@@ -1118,75 +1312,23 @@ void N72HwuiCanvas::drawPaint(const SkPaint& paint)
 bool N72HwuiCanvas::tryDrawLinearGradientRect(float l, float t, float r, float b,
                                               const SkPaint& paint, GLenum bsrc, GLenum bdst)
 {
-    SkShader* shader = paint.getShader();
-    if (!shader || paint.getStyle() != SkPaint::kFill_Style ||
-        paint.getColorFilter() || paint.getMaskFilter() || paint.getPathEffect()) {
+    N72AxisGrad ag;
+    if (!prepare_axis_linear_grad(paint, &ag)) {
         return false;
     }
 
-    N72LinearGrad grad;
-    if (!lookup_linear_gradient(shader, &grad)) {
-        return false;
-    }
-    if (grad.tileMode != SkShader::kClamp_TileMode ||
-        grad.count < 2 || grad.count > MAX_GRAD_STOPS) {
-        return false;
-    }
-
-    float gx0 = grad.x0, gy0 = grad.y0;
-    float gx1 = grad.x1, gy1 = grad.y1;
-    SkMatrix lm;
-    if (shader->getLocalMatrix(&lm)) {
-        if (lm.getType() & SkMatrix::kPerspective_Mask) {
-            return false;
-        }
-        SkPoint pts[2];
-        pts[0].set(SkFloatToScalar(gx0), SkFloatToScalar(gy0));
-        pts[1].set(SkFloatToScalar(gx1), SkFloatToScalar(gy1));
-        lm.mapPoints(pts, 2);
-        gx0 = SkScalarToFloat(pts[0].fX);
-        gy0 = SkScalarToFloat(pts[0].fY);
-        gx1 = SkScalarToFloat(pts[1].fX);
-        gy1 = SkScalarToFloat(pts[1].fY);
-    }
-
-    bool vertical = (fabsf(gx1 - gx0) < 1e-3f && fabsf(gy1 - gy0) > 1e-3f);
-    bool horizontal = (!vertical && fabsf(gy1 - gy0) < 1e-3f && fabsf(gx1 - gx0) > 1e-3f);
-    if (!vertical && !horizontal) {
-        return false;
-    }
-
-    float a0 = vertical ? gy0 : gx0;
-    float a1 = vertical ? gy1 : gx1;
-    float rStart = vertical ? t : l;
-    float rEnd = vertical ? b : r;
+    float rStart = ag.vertical ? t : l;
+    float rEnd = ag.vertical ? b : r;
     if (rEnd <= rStart) {
         return true;
-    }
-
-    float stops[MAX_GRAD_STOPS];
-    uint32_t cols[MAX_GRAD_STOPS];
-    float span = a1 - a0;
-    int n = grad.count;
-    if (span > 0.0f) {
-        for (int i = 0; i < n; i++) {
-            stops[i] = a0 + grad.pos[i] * span;
-            cols[i] = grad.colors[i];
-        }
-    } else {
-        for (int i = 0; i < n; i++) {
-            int srcIdx = (n - 1) - i;
-            stops[i] = a0 + grad.pos[srcIdx] * span;
-            cols[i] = grad.colors[srcIdx];
-        }
     }
 
     float cuts[MAX_GRAD_STOPS + 2];
     int nCuts = 0;
     cuts[nCuts++] = rStart;
-    for (int i = 0; i < n; i++) {
-        if (stops[i] > cuts[nCuts - 1] + 1e-3f && stops[i] < rEnd - 1e-3f) {
-            cuts[nCuts++] = stops[i];
+    for (int i = 0; i < ag.count; i++) {
+        if (ag.stops[i] > cuts[nCuts - 1] + 1e-3f && ag.stops[i] < rEnd - 1e-3f) {
+            cuts[nCuts++] = ag.stops[i];
         }
     }
     cuts[nCuts++] = rEnd;
@@ -1199,8 +1341,8 @@ bool N72HwuiCanvas::tryDrawLinearGradientRect(float l, float t, float r, float b
         float c1 = cuts[s + 1];
         uint8_t rgba0[4], rgba1[4];
         uint8_t aStart = 0, aEnd = 0;
-        eval_grad_color(c0, stops, cols, n, paintAlpha, rgba0, &aStart);
-        eval_grad_color(c1, stops, cols, n, paintAlpha, rgba1, &aEnd);
+        eval_grad_color(c0, ag.stops, ag.cols, ag.count, paintAlpha, rgba0, &aStart);
+        eval_grad_color(c1, ag.stops, ag.cols, ag.count, paintAlpha, rgba1, &aEnd);
 
         if (bsrc == GL_ONE && bdst == GL_ONE_MINUS_SRC_ALPHA &&
             aStart == 0 && aEnd == 0) {
@@ -1215,7 +1357,7 @@ bool N72HwuiCanvas::tryDrawLinearGradientRect(float l, float t, float r, float b
 
         float xy[8];
         uint8_t cornerRgba[16];
-        if (vertical) {
+        if (ag.vertical) {
             mapRectCorners(m, l, c0, r, c1, xy);
             memcpy(cornerRgba + 0, rgba0, 4);
             memcpy(cornerRgba + 4, rgba0, 4);
@@ -1440,6 +1582,203 @@ void N72HwuiCanvas::drawPoints(PointMode mode, size_t count, const SkPoint pts[]
     }
 }
 
+static inline bool push_poly_point(SkPoint poly[96], int* nPoly, float x, float y)
+{
+    if (*nPoly > 0) {
+        float dx = x - SkScalarToFloat(poly[*nPoly - 1].fX);
+        float dy = y - SkScalarToFloat(poly[*nPoly - 1].fY);
+        if (fabsf(dx) + fabsf(dy) < 1e-3f) {
+            return true;
+        }
+    }
+    if (*nPoly >= 96) {
+        return false;
+    }
+    poly[*nPoly].set(SkFloatToScalar(x), SkFloatToScalar(y));
+    (*nPoly)++;
+    return true;
+}
+
+bool N72HwuiCanvas::tryDrawConvexFillPath(const SkPath& path, const SkPaint& paint)
+{
+    if (paint.getStyle() != SkPaint::kFill_Style || !path.isConvex() ||
+        paint.getColorFilter() || paint.getMaskFilter() ||
+        paint.getPathEffect() || paint.getLooper()) {
+        return false;
+    }
+
+    bool skip = false;
+    GLenum bsrc = GL_ONE, bdst = GL_ONE_MINUS_SRC_ALPHA;
+    if (!map_xfermode(&paint, &bsrc, &bdst, &skip)) {
+        return false;
+    }
+    if (skip) {
+        return true;
+    }
+
+    bool useGrad = false;
+    N72AxisGrad ag;
+    uint8_t solidRgba[4] = { 0, 0, 0, 0 };
+    if (paint.getShader()) {
+        if (!prepare_axis_linear_grad(paint, &ag)) {
+            return false;
+        }
+        useGrad = true;
+    } else {
+        SkColor col = paint.getColor();
+        if (SkColorGetA(col) == 0 && bsrc == GL_ONE && bdst == GL_ONE_MINUS_SRC_ALPHA) {
+            return true;
+        }
+        if (bsrc == GL_ONE && bdst == GL_ONE_MINUS_SRC_ALPHA && SkColorGetA(col) == 255) {
+            bdst = GL_ZERO;
+        }
+        color_to_premul(col, solidRgba);
+    }
+
+    SkPoint poly[96];
+    int nPoly = 0;
+    int contours = 0;
+    SkPath::Iter iter(path, true);
+    SkPoint pts[4];
+    SkPath::Verb verb;
+    while ((verb = iter.next(pts)) != SkPath::kDone_Verb) {
+        switch (verb) {
+        case SkPath::kMove_Verb:
+            contours++;
+            if (contours > 1) {
+                return false;
+            }
+            if (!push_poly_point(poly, &nPoly, SkScalarToFloat(pts[0].fX), SkScalarToFloat(pts[0].fY))) {
+                return false;
+            }
+            break;
+        case SkPath::kLine_Verb:
+            if (!push_poly_point(poly, &nPoly, SkScalarToFloat(pts[1].fX), SkScalarToFloat(pts[1].fY))) {
+                return false;
+            }
+            break;
+        case SkPath::kQuad_Verb: {
+            float x0 = SkScalarToFloat(pts[0].fX), y0 = SkScalarToFloat(pts[0].fY);
+            float x1 = SkScalarToFloat(pts[1].fX), y1 = SkScalarToFloat(pts[1].fY);
+            float x2 = SkScalarToFloat(pts[2].fX), y2 = SkScalarToFloat(pts[2].fY);
+            float d = fabsf(x2 - x0) + fabsf(y2 - y0);
+            int steps = (d <= 12.0f) ? 4 : 6;
+            for (int s = 1; s <= steps; s++) {
+                float t = (float)s / (float)steps;
+                float u = 1.0f - t;
+                float qx = u * u * x0 + 2.0f * u * t * x1 + t * t * x2;
+                float qy = u * u * y0 + 2.0f * u * t * y1 + t * t * y2;
+                if (!push_poly_point(poly, &nPoly, qx, qy)) {
+                    return false;
+                }
+            }
+            break;
+        }
+        case SkPath::kCubic_Verb:
+            return false;
+        case SkPath::kClose_Verb:
+        case SkPath::kDone_Verb:
+            break;
+        }
+    }
+
+    if (nPoly > 2) {
+        float dx = SkScalarToFloat(poly[nPoly - 1].fX) - SkScalarToFloat(poly[0].fX);
+        float dy = SkScalarToFloat(poly[nPoly - 1].fY) - SkScalarToFloat(poly[0].fY);
+        if (fabsf(dx) + fabsf(dy) < 1e-3f) {
+            nPoly--;
+        }
+    }
+    if (nPoly < 3) {
+        return true;
+    }
+
+    float sumX = 0.0f, sumY = 0.0f;
+    for (int i = 0; i < nPoly; i++) {
+        sumX += SkScalarToFloat(poly[i].fX);
+        sumY += SkScalarToFloat(poly[i].fY);
+    }
+    float cx = sumX / (float)nPoly;
+    float cy = sumY / (float)nPoly;
+
+    SkPoint localCenter;
+    localCenter.set(SkFloatToScalar(cx), SkFloatToScalar(cy));
+    SkPoint devCenter;
+    SkPoint devPoly[96];
+    const SkMatrix& m = this->getTotalMatrix();
+    m.mapPoints(&devCenter, &localCenter, 1);
+    m.mapPoints(devPoly, poly, nPoly);
+
+    uint8_t centerRgba[4];
+    uint8_t edgeRgba[96][4];
+    bool allOpaque = true;
+    if (useGrad) {
+        uint32_t paintAlpha = (uint32_t)paint.getAlpha();
+        uint8_t aCenter = 0;
+        eval_grad_color(ag.vertical ? cy : cx, ag.stops, ag.cols, ag.count,
+                        paintAlpha, centerRgba, &aCenter);
+        if (aCenter != 255) {
+            allOpaque = false;
+        }
+        for (int i = 0; i < nPoly; i++) {
+            float pos = ag.vertical ? SkScalarToFloat(poly[i].fY) : SkScalarToFloat(poly[i].fX);
+            uint8_t aEdge = 0;
+            eval_grad_color(pos, ag.stops, ag.cols, ag.count, paintAlpha, edgeRgba[i], &aEdge);
+            if (aEdge != 255) {
+                allOpaque = false;
+            }
+        }
+        if (bsrc == GL_ONE && bdst == GL_ONE_MINUS_SRC_ALPHA && allOpaque) {
+            bdst = GL_ZERO;
+        }
+    } else {
+        memcpy(centerRgba, solidRgba, 4);
+    }
+
+    N72Vertex verts[288];
+    float dcx = SkScalarToFloat(devCenter.fX);
+    float dcy = SkScalarToFloat(devCenter.fY);
+    int vIdx = 0;
+    for (int i = 0; i < nPoly; i++) {
+        int j = (i + 1 < nPoly) ? (i + 1) : 0;
+        const uint8_t* c1 = useGrad ? edgeRgba[i] : solidRgba;
+        const uint8_t* c2 = useGrad ? edgeRgba[j] : solidRgba;
+
+        verts[vIdx].x = dcx;
+        verts[vIdx].y = dcy;
+        verts[vIdx].u = 0.0f;
+        verts[vIdx].v = 0.0f;
+        verts[vIdx].r = centerRgba[0];
+        verts[vIdx].g = centerRgba[1];
+        verts[vIdx].b = centerRgba[2];
+        verts[vIdx].a = centerRgba[3];
+        vIdx++;
+
+        verts[vIdx].x = SkScalarToFloat(devPoly[i].fX);
+        verts[vIdx].y = SkScalarToFloat(devPoly[i].fY);
+        verts[vIdx].u = 0.0f;
+        verts[vIdx].v = 0.0f;
+        verts[vIdx].r = c1[0];
+        verts[vIdx].g = c1[1];
+        verts[vIdx].b = c1[2];
+        verts[vIdx].a = c1[3];
+        vIdx++;
+
+        verts[vIdx].x = SkScalarToFloat(devPoly[j].fX);
+        verts[vIdx].y = SkScalarToFloat(devPoly[j].fY);
+        verts[vIdx].u = 0.0f;
+        verts[vIdx].v = 0.0f;
+        verts[vIdx].r = c2[0];
+        verts[vIdx].g = c2[1];
+        verts[vIdx].b = c2[2];
+        verts[vIdx].a = c2[3];
+        vIdx++;
+    }
+
+    emitClippedTriangles(0, bsrc, bdst, verts, (uint32_t)vIdx);
+    return true;
+}
+
 void N72HwuiCanvas::drawPath(const SkPath& path, const SkPaint& paint)
 {
     if (isInSwLayer()) {
@@ -1449,6 +1788,15 @@ void N72HwuiCanvas::drawPath(const SkPath& path, const SkPaint& paint)
 
     SkRect bounds = path.getBounds();
     if (bounds.isEmpty() && !path.isInverseFillType()) {
+        return;
+    }
+
+    SkRect pathRect;
+    if (!path.isInverseFillType() && path.isRect(&pathRect)) {
+        this->drawRect(pathRect, paint);
+        return;
+    }
+    if (!path.isInverseFillType() && tryDrawConvexFillPath(path, paint)) {
         return;
     }
 
@@ -1804,26 +2152,37 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
             float sy0 = floorf(t + ty + 0.5f);
             float sx1 = sx0 + (float)ent->width;
             float sy1 = sy0 + (float)ent->height;
-            if (fastClip &&
-                (sx1 <= (float)fastClipRect.fLeft || sx0 >= (float)fastClipRect.fRight ||
-                 sy1 <= (float)fastClipRect.fTop  || sy0 >= (float)fastClipRect.fBottom)) {
-                continue;
-            }
             xy[0] = sx0; xy[1] = sy0;
             xy[2] = sx1; xy[3] = sy0;
             xy[4] = sx1; xy[5] = sy1;
             xy[6] = sx0; xy[7] = sy1;
+            if (fastClip) {
+                if (sx1 <= (float)fastClipRect.fLeft || sx0 >= (float)fastClipRect.fRight ||
+                    sy1 <= (float)fastClipRect.fTop  || sy0 >= (float)fastClipRect.fBottom) {
+                    continue;
+                }
+                if (sx0 < (float)fastClipRect.fLeft || sx1 > (float)fastClipRect.fRight ||
+                    sy0 < (float)fastClipRect.fTop  || sy1 > (float)fastClipRect.fBottom) {
+                    if (!clip_axis_aligned_quad(xy, uv, true, NULL, false,
+                                                (float)fastClipRect.fLeft, (float)fastClipRect.fTop,
+                                                (float)fastClipRect.fRight, (float)fastClipRect.fBottom)) {
+                        continue;
+                    }
+                }
+                mBatcher.addQuad(atlasTex, bsrc, bdst,
+                                 mBatcher.originX(), mBatcher.originY(),
+                                 mBatcher.viewWidth(), mBatcher.viewHeight(),
+                                 xy, uv, rgba);
+                continue;
+            }
         } else {
             mapRectCorners(m, l, t, r, b, xy);
+            if (fastClip) {
+                emitClippedQuad(atlasTex, bsrc, bdst, xy, uv, rgba);
+                continue;
+            }
         }
-        if (fastClip) {
-            mBatcher.addQuad(atlasTex, bsrc, bdst,
-                             fastClipRect.fLeft, fastClipRect.fTop,
-                             fastClipRect.width(), fastClipRect.height(),
-                             xy, uv, rgba);
-        } else {
-            emitClippedQuad(atlasTex, bsrc, bdst, xy, uv, rgba);
-        }
+        emitClippedQuad(atlasTex, bsrc, bdst, xy, uv, rgba);
     }
 
     if (glyphs != stackGlyphs) {

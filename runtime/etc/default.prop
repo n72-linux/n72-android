@@ -19,6 +19,7 @@ dalvik.vm.dexopt-flags=m=y
 windowsmgr.max_events_per_sec=60
 persist.sys.scrollingcache=3
 persist.sys.strictmode.disable=1
+persist.sys.use_dithering=0
 ro.kernel.android.checkjni=0
 net.dns1=8.8.8.8
 net.dns2=1.1.1.1

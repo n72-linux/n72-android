@@ -331,6 +331,8 @@ struct gl_texture {
 	int uploads;			/* level-0 re-uploads into the same storage (streamed textures) */
 	uint32_t used_frame;		/* backend frame number that last referenced it */
 	uint32_t gen;			/* bumped on parameter/storage changes (detected by gl_update_bstate) */
+	uint32_t dirty_lo;		/* byte sub-range lower bound when dirty */
+	uint32_t dirty_hi;		/* byte sub-range upper bound when dirty */
 	uint8_t evicted;		/* 1: resident in cpu_backup instead of GPU storage */
 	int dirty;
 	struct gl_texture *next;	/* hash chain */

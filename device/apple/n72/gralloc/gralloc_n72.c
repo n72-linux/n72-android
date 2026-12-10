@@ -26,6 +26,7 @@
 
 #include <cutils/ashmem.h>
 #include <cutils/log.h>
+#include <cutils/properties.h>
 #include <hardware/gralloc.h>
 #include <drm/drm.h>
 #include <drm/drm_fourcc.h>
@@ -55,6 +56,7 @@ struct n72_fb_context {
 	uint32_t conn_id;
 	struct drm_mode_modeinfo mode;
 	int mode_set;
+	int flip_pending;
 	struct n72_kms_fb_entry fb_cache[N72_KMS_MAX_FBS];
 };
 
@@ -428,8 +430,32 @@ static uint32_t n72_kms_get_fb(struct n72_fb_context *ctx, struct n72_private_ha
 	return fc.fb_id;
 }
 
+static void n72_kms_wait_flip(struct n72_fb_context *ctx)
+{
+	struct pollfd pfd;
+	char evbuf[256];
+
+	if (!ctx->flip_pending || ctx->kms_fd < 0)
+		return;
+	pfd.fd = ctx->kms_fd;
+	pfd.events = POLLIN;
+	if (poll(&pfd, 1, 200) > 0)
+		(void)read(ctx->kms_fd, evbuf, sizeof(evbuf));
+	ctx->flip_pending = 0;
+}
+
 static void n72_kms_flip(struct n72_fb_context *ctx, uint32_t fb_id)
 {
+	static int s_kms_async = -1;
+
+	if (s_kms_async < 0) {
+		char prop[16] = "1";
+		property_get("debug.n72.kms_async", prop, "1");
+		s_kms_async = (prop[0] == '0') ? 0 : 1;
+	}
+
+	n72_kms_wait_flip(ctx);
+
 	if (!ctx->mode_set) {
 		struct drm_mode_crtc set;
 		memset(&set, 0, sizeof(set));
@@ -447,8 +473,6 @@ static void n72_kms_flip(struct n72_fb_context *ctx, uint32_t fb_id)
 
 	{
 		struct drm_mode_crtc_page_flip pf;
-		struct pollfd pfd;
-		char evbuf[256];
 		int tries;
 
 		memset(&pf, 0, sizeof(pf));
@@ -458,10 +482,9 @@ static void n72_kms_flip(struct n72_fb_context *ctx, uint32_t fb_id)
 
 		for (tries = 0; tries < 50; tries++) {
 			if (ioctl(ctx->kms_fd, DRM_IOCTL_MODE_PAGE_FLIP, &pf) == 0) {
-				pfd.fd = ctx->kms_fd;
-				pfd.events = POLLIN;
-				if (poll(&pfd, 1, 200) > 0)
-					(void)read(ctx->kms_fd, evbuf, sizeof(evbuf));
+				ctx->flip_pending = 1;
+				if (!s_kms_async)
+					n72_kms_wait_flip(ctx);
 				return;
 			}
 			if (errno != EBUSY)
@@ -632,6 +655,7 @@ static int n72_fb_close(struct hw_device_t *device)
 	int i;
 
 	if (ctx->kms_fd >= 0) {
+		n72_kms_wait_flip(ctx);
 		for (i = 0; i < N72_KMS_MAX_FBS; i++) {
 			if (ctx->fb_cache[i].fb_id)
 				ioctl(ctx->kms_fd, DRM_IOCTL_MODE_RMFB, &ctx->fb_cache[i].fb_id);

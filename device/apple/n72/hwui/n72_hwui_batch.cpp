@@ -234,7 +234,6 @@ void N72Batcher::flush()
     glDisable(GL_FOG);
     glDisable(GL_DITHER);
     glShadeModel(GL_SMOOTH);
-    glEnable(GL_SCISSOR_TEST);
 
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_COLOR_ARRAY);
@@ -249,6 +248,7 @@ void N72Batcher::flush()
     GLuint curTex = (GLuint)-1;
     int texEnabled = -1;
     int blendEnabled = -1;
+    int scissorEnabled = -1;
     GLenum curSrc = 0;
     GLenum curDst = 0;
     int curSx = -1, curSy = -1, curSw = -1, curSh = -1;
@@ -260,15 +260,29 @@ void N72Batcher::flush()
             continue;
         }
 
-        if (b.sx != curSx || b.sy != curSy || b.sw != curSw || b.sh != curSh) {
-            /* GL scissor uses bottom-left Y in target pixels relative to origin */
-            int localX = b.sx - mOriginX;
-            int localYBottom = (mOriginY + mViewH) - (b.sy + b.sh);
-            glScissor(localX, localYBottom, b.sw, b.sh);
-            curSx = b.sx;
-            curSy = b.sy;
-            curSw = b.sw;
-            curSh = b.sh;
+        bool fullViewport = (b.sx <= mOriginX && b.sy <= mOriginY &&
+                             b.sx + b.sw >= mOriginX + mViewW &&
+                             b.sy + b.sh >= mOriginY + mViewH);
+        if (fullViewport) {
+            if (scissorEnabled != 0) {
+                glDisable(GL_SCISSOR_TEST);
+                scissorEnabled = 0;
+            }
+        } else {
+            if (scissorEnabled != 1) {
+                glEnable(GL_SCISSOR_TEST);
+                scissorEnabled = 1;
+            }
+            if (b.sx != curSx || b.sy != curSy || b.sw != curSw || b.sh != curSh) {
+                /* GL scissor uses bottom-left Y in target pixels relative to origin */
+                int localX = b.sx - mOriginX;
+                int localYBottom = (mOriginY + mViewH) - (b.sy + b.sh);
+                glScissor(localX, localYBottom, b.sw, b.sh);
+                curSx = b.sx;
+                curSy = b.sy;
+                curSw = b.sw;
+                curSh = b.sh;
+            }
         }
 
         if (b.blendSrc == GL_ONE && b.blendDst == GL_ZERO) {
@@ -310,6 +324,9 @@ void N72Batcher::flush()
         emittedVerts += b.vertexCount;
     }
 
+    if (scissorEnabled == 1) {
+        glDisable(GL_SCISSOR_TEST);
+    }
     if (texEnabled == 1) {
         glDisableClientState(GL_TEXTURE_COORD_ARRAY);
         glDisable(GL_TEXTURE_2D);
