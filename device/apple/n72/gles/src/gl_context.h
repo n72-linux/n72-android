@@ -325,6 +325,7 @@ struct gl_texture {
 	int has_alpha;			/* some texel uploaded so far is not fully opaque (or unknown: render targets) */
 	int rt;				/* attached to a framebuffer object: linear ARGB8888, uncached */
 	int external;			/* backed by an external EGLImageKHR (never freed/evicted by GL) */
+	void *ext_img;			/* Android: referenced struct n72_egl_image */
 	int linear_stride;		/* explicit linear stride in pixels (0 = use mbx_level_stride) */
 	struct be_extent ext;		/* as a render target (be_target.ext) */
 	int uploads;			/* level-0 re-uploads into the same storage (streamed textures) */

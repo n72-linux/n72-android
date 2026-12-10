@@ -116,6 +116,8 @@ extern struct gl_context *n72_egl_surface_ctx(struct egl_surface *s);
 extern void *n72_egl_surface_win_priv(struct egl_surface *s);
 extern void n72_egl_surface_set_win_priv(struct egl_surface *s, void *priv);
 extern void n72_egl_bump_window_gen(void);
+extern int n72_egl_surface_native_visual(struct egl_surface *s);
+extern void n72_egl_surface_set_size(struct egl_surface *s, uint32_t w, uint32_t h);
 
 static int gem_import_prime(int mbx_fd, int prime_fd, uint32_t *out_handle, uint32_t *out_gpu)
 {
@@ -237,7 +239,8 @@ static int win_acquire_buffer(struct egl_surface *s, struct n72_android_win_priv
 	}
 
 	hnd = (const struct n72_private_handle_t *)abuf->handle;
-	if (!hnd || hnd->magic != N72_GRALLOC_MAGIC) {
+	if (!hnd || hnd->magic != N72_GRALLOC_MAGIC ||
+	    abuf->format == HAL_PIXEL_FORMAT_RGB_565) {
 		if (wp->win->cancelBuffer)
 			wp->win->cancelBuffer(wp->win, abuf);
 		else
@@ -262,6 +265,7 @@ static int win_acquire_buffer(struct egl_surface *s, struct n72_android_win_priv
 	tgt->height = (uint32_t)abuf->height;
 	tgt->stride = (uint32_t)hnd->stride_px * 4u;
 	tgt->cached = (hnd->flags & N72_BUF_FLAG_CACHED) != 0;
+	n72_egl_surface_set_size(s, tgt->width, tgt->height);
 	if (n72_egl_surface_preserved(s, tgt))
 		tgt->undefined = 0;
 	else
@@ -298,6 +302,8 @@ int n72_android_win_create(struct egl_display *dp, struct egl_surface *s,
 		(void)win->perform(win, NATIVE_WINDOW_CONNECT, NATIVE_WINDOW_API_EGL);
 		(void)win->perform(win, NATIVE_WINDOW_SET_USAGE,
 				   GRALLOC_USAGE_HW_RENDER | GRALLOC_USAGE_HW_TEXTURE);
+		(void)win->perform(win, NATIVE_WINDOW_SET_BUFFERS_GEOMETRY,
+				   0, 0, n72_egl_surface_native_visual(s));
 	}
 
 	n72_egl_surface_set_win_priv(s, wp);
@@ -412,6 +418,7 @@ void n72_android_win_destroy(struct egl_display *dp, struct egl_surface *s)
 
 struct n72_egl_image {
 	uint32_t magic;
+	int refs;
 	struct egl_display *dpy;
 	struct android_native_buffer_t *abuf;
 	uint32_t mbx_handle;
@@ -485,6 +492,7 @@ EGLAPI EGLImageKHR EGLAPIENTRY eglCreateImageKHR(EGLDisplay dpy, EGLContext ctx,
 		return EGL_NO_IMAGE_KHR;
 	}
 	img->magic = N72_EGL_IMAGE_MAGIC;
+	img->refs = 1;
 	img->dpy = dp;
 	img->abuf = abuf;
 	img->width = (uint32_t)abuf->width;
@@ -502,18 +510,16 @@ EGLAPI EGLImageKHR EGLAPIENTRY eglCreateImageKHR(EGLDisplay dpy, EGLContext ctx,
 	return (EGLImageKHR)img;
 }
 
-EGLAPI EGLBoolean EGLAPIENTRY eglDestroyImageKHR(EGLDisplay dpy, EGLImageKHR image)
+void n72_egl_image_unref(void *img_ptr)
 {
-	struct n72_egl_image *img = (struct n72_egl_image *)image;
-	struct egl_display *dp = NULL;
+	struct n72_egl_image *img = (struct n72_egl_image *)img_ptr;
 	int mbx_fd = -1;
 
-	if (!n72_egl_is_valid_dpy(dpy, &dp, &mbx_fd))
-		return EGL_FALSE;
-	if (!img || img->magic != N72_EGL_IMAGE_MAGIC) {
-		n72_egl_set_error(EGL_BAD_PARAMETER);
-		return EGL_FALSE;
-	}
+	if (!img || img->magic != N72_EGL_IMAGE_MAGIC)
+		return;
+	if (--img->refs > 0)
+		return;
+	n72_egl_is_valid_dpy((EGLDisplay)img->dpy, NULL, &mbx_fd);
 	if (img->swiz_buf.cpu && mbx_fd >= 0)
 		mbx_free(mbx_fd, &img->swiz_buf);
 	if (img->cpu_map && img->map_size > 0)
@@ -526,40 +532,41 @@ EGLAPI EGLBoolean EGLAPIENTRY eglDestroyImageKHR(EGLDisplay dpy, EGLImageKHR ima
 		img->abuf->common.decRef(&img->abuf->common);
 	img->magic = 0;
 	free(img);
+}
+
+EGLAPI EGLBoolean EGLAPIENTRY eglDestroyImageKHR(EGLDisplay dpy, EGLImageKHR image)
+{
+	struct n72_egl_image *img = (struct n72_egl_image *)image;
+	struct egl_display *dp = NULL;
+	int mbx_fd = -1;
+
+	if (!n72_egl_is_valid_dpy(dpy, &dp, &mbx_fd))
+		return EGL_FALSE;
+	if (!img || img->magic != N72_EGL_IMAGE_MAGIC) {
+		n72_egl_set_error(EGL_BAD_PARAMETER);
+		return EGL_FALSE;
+	}
+	n72_egl_image_unref(img);
 	return EGL_TRUE;
 }
 
-GL_API void GL_APIENTRY glEGLImageTargetTexture2DOES(GLenum target, GLeglImageOES image)
+void n72_android_tex_sync(struct gl_context *c, struct gl_texture *t)
 {
-	struct gl_context *c = n72_egl_current_gl();
-	struct n72_egl_image *img = (struct n72_egl_image *)image;
+	struct n72_egl_image *img;
 	const struct n72_private_handle_t *hnd;
-	struct gl_texture *t;
 	volatile struct n72_buf_meta *meta = NULL;
 	int mbx_fd = -1;
-	int unit, is_gpu = 0;
-	uint32_t sw = 8, sh = 8, lw = 3, lh = 3;
+	int is_gpu = 0;
+	uint32_t old_gpu;
 
-	if (!c)
+	if (!c || !t || !t->ext_img)
 		return;
-	if (target != GL_TEXTURE_2D || !img || img->magic != N72_EGL_IMAGE_MAGIC) {
-		gl_set_error(GL_INVALID_OPERATION);
+	img = (struct n72_egl_image *)t->ext_img;
+	if (img->magic != N72_EGL_IMAGE_MAGIC || !img->abuf)
 		return;
-	}
 	hnd = (const struct n72_private_handle_t *)img->abuf->handle;
-	if (!hnd || hnd->magic != N72_GRALLOC_MAGIC) {
-		gl_set_error(GL_INVALID_OPERATION);
+	if (!hnd || hnd->magic != N72_GRALLOC_MAGIC)
 		return;
-	}
-
-	unit = c->active_texture - GL_TEXTURE0;
-	t = c->bound[unit];
-	if (!t || !t->name) {
-		gl_set_error(GL_INVALID_OPERATION);
-		return;
-	}
-	t->gen_only = 0;
-	gl_tex_release_store(c, t);
 
 	n72_egl_is_valid_dpy((EGLDisplay)img->dpy, NULL, &mbx_fd);
 
@@ -575,7 +582,7 @@ GL_API void GL_APIENTRY glEGLImageTargetTexture2DOES(GLenum target, GLeglImageOE
 	    hnd->meta_off + (int)sizeof(struct n72_buf_meta) <= (int)img->map_size) {
 		meta = (volatile struct n72_buf_meta *)((uint8_t *)img->cpu_map + hnd->meta_off);
 		if ((hnd->flags & (N72_BUF_FLAG_MBX | N72_BUF_FLAG_CACHED)) ==
-		    (N72_BUF_FLAG_MBX | N72_BUF_FLAG_CACHED) && img->mbx_handle) {
+		    (N72_BUF_FLAG_MBX | N72_BUF_FLAG_CACHED) && img->mbx_handle && mbx_fd >= 0) {
 			gem_sync_range(mbx_fd, img->mbx_handle, MBX_SYNC_FLUSH,
 				       (uint32_t)hnd->meta_off, (uint32_t)sizeof(*meta));
 		}
@@ -585,8 +592,7 @@ GL_API void GL_APIENTRY glEGLImageTargetTexture2DOES(GLenum target, GLeglImageOE
 	if (hnd->flags & N72_BUF_FLAG_BGRA)
 		is_gpu = 1;
 
-	while (sw < img->width) { sw <<= 1; lw++; }
-	while (sh < img->height) { sh <<= 1; lh++; }
+	old_gpu = t->gpu;
 
 	if (img->format == HAL_PIXEL_FORMAT_RGB_565 && img->gpu_addr) {
 		t->fmt = BE_TEX_RGB565;
@@ -595,6 +601,10 @@ GL_API void GL_APIENTRY glEGLImageTargetTexture2DOES(GLenum target, GLeglImageOE
 		t->has_alpha = 0;
 		t->gpu = img->gpu_addr;
 		t->handle = img->mbx_handle;
+		if (old_gpu != t->gpu) {
+			t->gen++;
+			c->state_dirty |= 2;
+		}
 	} else if ((img->format == HAL_PIXEL_FORMAT_BGRA_8888 || is_gpu) && img->gpu_addr) {
 		t->fmt = BE_TEX_ARGB8888;
 		t->texclass = (img->format == HAL_PIXEL_FORMAT_RGBX_8888)
@@ -603,6 +613,10 @@ GL_API void GL_APIENTRY glEGLImageTargetTexture2DOES(GLenum target, GLeglImageOE
 		t->has_alpha = (img->format != HAL_PIXEL_FORMAT_RGBX_8888);
 		t->gpu = img->gpu_addr;
 		t->handle = img->mbx_handle;
+		if (old_gpu != t->gpu) {
+			t->gen++;
+			c->state_dirty |= 2;
+		}
 	} else {
 		uint32_t buf_bytes = (img->stride_px * img->height * 4u + 4095u) & ~4095u;
 		uint32_t cur_seq = meta ? meta->seq : 0;
@@ -634,6 +648,8 @@ GL_API void GL_APIENTRY glEGLImageTargetTexture2DOES(GLenum target, GLeglImageOE
 			mbx_clean(mbx_fd, &img->swiz_buf, 0, img->stride_px * img->height * 4u);
 			img->swiz_seq = cur_seq;
 			img->swiz_valid = 1;
+			t->gen++;
+			c->state_dirty |= 2;
 		}
 		t->fmt = BE_TEX_ARGB8888;
 		t->texclass = (img->format == HAL_PIXEL_FORMAT_RGBX_8888)
@@ -642,8 +658,48 @@ GL_API void GL_APIENTRY glEGLImageTargetTexture2DOES(GLenum target, GLeglImageOE
 		t->has_alpha = (img->format != HAL_PIXEL_FORMAT_RGBX_8888);
 		t->gpu = img->swiz_buf.gpu;
 		t->handle = img->swiz_buf.handle;
+		if (old_gpu != t->gpu) {
+			t->gen++;
+			c->state_dirty |= 2;
+		}
+	}
+}
+
+GL_API void GL_APIENTRY glEGLImageTargetTexture2DOES(GLenum target, GLeglImageOES image)
+{
+	struct gl_context *c = n72_egl_current_gl();
+	struct n72_egl_image *img = (struct n72_egl_image *)image;
+	const struct n72_private_handle_t *hnd;
+	struct gl_texture *t;
+	int unit;
+	uint32_t sw = 8, sh = 8, lw = 3, lh = 3;
+
+	if (!c)
+		return;
+	if (target != GL_TEXTURE_2D || !img || img->magic != N72_EGL_IMAGE_MAGIC) {
+		gl_set_error(GL_INVALID_OPERATION);
+		return;
+	}
+	hnd = (const struct n72_private_handle_t *)img->abuf->handle;
+	if (!hnd || hnd->magic != N72_GRALLOC_MAGIC) {
+		gl_set_error(GL_INVALID_OPERATION);
+		return;
 	}
 
+	unit = c->active_texture - GL_TEXTURE0;
+	t = c->bound[unit];
+	if (!t || !t->name) {
+		gl_set_error(GL_INVALID_OPERATION);
+		return;
+	}
+	t->gen_only = 0;
+	gl_tex_release_store(c, t);
+
+	while (sw < img->width) { sw <<= 1; lw++; }
+	while (sh < img->height) { sh <<= 1; lh++; }
+
+	img->refs++;
+	t->ext_img = img;
 	t->w = (int)img->width;
 	t->h = (int)img->height;
 	t->sw = (int)sw;
@@ -661,4 +717,6 @@ GL_API void GL_APIENTRY glEGLImageTargetTexture2DOES(GLenum target, GLeglImageOE
 	t->dirty = 0;
 	t->gen++;
 	c->state_dirty |= 2;
+
+	n72_android_tex_sync(c, t);
 }

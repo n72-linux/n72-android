@@ -6,6 +6,9 @@
 #include <string.h>
 #include "gl_context.h"
 #include "pixfmt.h"
+#ifdef __ANDROID__
+#include "egl_android.h"
+#endif
 
 static int pow2_at_least(int v)
 {
@@ -87,6 +90,12 @@ static void tex_release_store(struct gl_context *c, struct gl_texture *t)
 			}
 			tex_sync(c, t);
 		}
+#ifdef __ANDROID__
+		if (t->ext_img) {
+			n72_egl_image_unref(t->ext_img);
+			t->ext_img = NULL;
+		}
+#endif
 		t->external = 0;
 		t->linear_stride = 0;
 	} else if (t->store && c->be) {
@@ -421,6 +430,10 @@ void gl_tex_units_prepare(struct gl_context *c)
 			c->bound[u] = t;
 			c->state_dirty |= 2;
 		}
+#ifdef __ANDROID__
+		if (t->external && t->ext_img)
+			n72_android_tex_sync(c, t);
+#endif
 		if (t->evicted && tex_ensure_resident(c, t)) {
 			t->complete = 0;
 			c->state_dirty |= 2;
