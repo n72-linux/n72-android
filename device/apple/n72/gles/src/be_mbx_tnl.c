@@ -1786,18 +1786,7 @@ static uint32_t *tl_emit_idx16_a(uint32_t *w, const struct tl_src *s, int ns, in
 			return tl_idx16_iv312(w, &iv, ns, idx, n, strip_split);
 		if (ns == 3 && s[0].words == 3 && s[1].words == 3 && s[2].words == 2)
 			return tl_idx16_iv332(w, &iv, ns, idx, n, strip_split);
-		if (ns == 2 && s[0].words == 2 && s[1].words == 1) {
-		return (s[1].ptr == s[0].ptr + 8 && s[1].stride == s[0].stride)
-		       ? tl_strips16_a21_c(w, s, ns, idx, count)
-		       : tl_strips16_a21(w, s, ns, idx, count);
-	}
-	if (ns == 3 && s[0].words == 2 && s[1].words == 1 && s[2].words == 2) {
-		return (s[1].ptr == s[0].ptr + 8 && s[2].ptr == s[0].ptr + 12 &&
-			s[1].stride == s[0].stride && s[2].stride == s[0].stride)
-		       ? tl_strips16_a212_c(w, s, ns, idx, count)
-		       : tl_strips16_a212(w, s, ns, idx, count);
-	}
-	if (ns == 2 && s[0].words == 3) {
+		if (ns == 2 && s[0].words == 3) {
 			if (s[1].words == 2) return tl_idx16_iv32(w, &iv, ns, idx, n, strip_split);
 			if (s[1].words == 1) return tl_idx16_iv31(w, &iv, ns, idx, n, strip_split);
 		}
@@ -1810,17 +1799,6 @@ static uint32_t *tl_emit_idx16_a(uint32_t *w, const struct tl_src *s, int ns, in
 		return tl_idx16_a312(w, s, ns, idx, n, strip_split);
 	if (ns == 3 && s[0].words == 3 && s[1].words == 3 && s[2].words == 2)
 		return tl_idx16_a332(w, s, ns, idx, n, strip_split);
-	if (ns == 2 && s[0].words == 2 && s[1].words == 1) {
-		return (s[1].ptr == s[0].ptr + 8 && s[1].stride == s[0].stride)
-		       ? tl_strips16_a21_c(w, s, ns, idx, count)
-		       : tl_strips16_a21(w, s, ns, idx, count);
-	}
-	if (ns == 3 && s[0].words == 2 && s[1].words == 1 && s[2].words == 2) {
-		return (s[1].ptr == s[0].ptr + 8 && s[2].ptr == s[0].ptr + 12 &&
-			s[1].stride == s[0].stride && s[2].stride == s[0].stride)
-		       ? tl_strips16_a212_c(w, s, ns, idx, count)
-		       : tl_strips16_a212(w, s, ns, idx, count);
-	}
 	if (ns == 2 && s[0].words == 3) {
 		if (s[1].words == 2) return tl_idx16_a32(w, s, ns, idx, n, strip_split);
 		if (s[1].words == 1) return tl_idx16_a31(w, s, ns, idx, n, strip_split);
