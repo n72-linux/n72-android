@@ -27,51 +27,72 @@ static uint32_t float_bits(float f)
 }
 
 N72GlyphAtlas::N72GlyphAtlas()
-    : mTex(0),
+    : mCurSlot(0),
+      mShadowLA(NULL),
       mShelfX(1),
       mShelfY(1),
       mShelfH(0),
       mHits(0),
-      mMisses(0),
-      mScratchLA(NULL),
-      mScratchCap(0)
+      mMisses(0)
 {
+    mTex[0] = mTex[1] = 0;
+    mSlotSubmitted[0] = mSlotSubmitted[1] = false;
+    mDirtyTop[0] = mDirtyTop[1] = ATLAS_H;
+    mDirtyBot[0] = mDirtyBot[1] = 0;
     memset(mEntries, 0, sizeof(mEntries));
 }
 
 N72GlyphAtlas::~N72GlyphAtlas()
 {
     abandonGl();
-    free(mScratchLA);
-    mScratchLA = NULL;
+    free(mShadowLA);
+    mShadowLA = NULL;
 }
 
 bool N72GlyphAtlas::ensureTexture()
 {
-    if (mTex != 0) {
+    size_t bytes = (size_t)ATLAS_W * (size_t)ATLAS_H * 2u;
+    if (!mShadowLA) {
+        mShadowLA = (uint8_t*)calloc(1, bytes);
+        if (!mShadowLA) {
+            return false;
+        }
+    }
+    if (mTex[0] != 0 && mTex[1] != 0) {
         return true;
     }
-    glGenTextures(1, &mTex);
-    if (mTex == 0) {
-        return false;
-    }
-    glBindTexture(GL_TEXTURE_2D, mTex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-    size_t bytes = (size_t)ATLAS_W * (size_t)ATLAS_H * 2u;
-    void* zeros = calloc(1, bytes);
-    if (!zeros) {
-        glDeleteTextures(1, &mTex);
-        mTex = 0;
-        return false;
+    bool createdAny = false;
+    for (int s = 0; s < 2; s++) {
+        if (mTex[s] != 0) {
+            continue;
+        }
+        glGenTextures(1, &mTex[s]);
+        if (mTex[s] == 0) {
+            freeGl();
+            return false;
+        }
+        glBindTexture(GL_TEXTURE_2D, mTex[s]);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE_ALPHA, ATLAS_W, ATLAS_H, 0,
+                     GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE, mShadowLA);
+        createdAny = true;
     }
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE_ALPHA, ATLAS_W, ATLAS_H, 0,
-                 GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE, zeros);
-    free(zeros);
-    resetPacking();
+    if (createdAny) {
+        memset(mEntries, 0, sizeof(mEntries));
+        mShelfX = 1;
+        mShelfY = 1;
+        mShelfH = 0;
+        memset(mShadowLA, 0, bytes);
+        mCurSlot = 0;
+        mSlotSubmitted[0] = mSlotSubmitted[1] = false;
+        mDirtyTop[0] = mDirtyTop[1] = ATLAS_H;
+        mDirtyBot[0] = mDirtyBot[1] = 0;
+    }
     return true;
 }
 
@@ -81,6 +102,11 @@ void N72GlyphAtlas::resetPacking()
     mShelfX = 1;
     mShelfY = 1;
     mShelfH = 0;
+    if (mShadowLA) {
+        memset(mShadowLA, 0, (size_t)ATLAS_W * (size_t)ATLAS_H * 2u);
+    }
+    mDirtyTop[0] = mDirtyTop[1] = 0;
+    mDirtyBot[0] = mDirtyBot[1] = ATLAS_H;
 }
 
 bool N72GlyphAtlas::allocRect(int w, int h, int* outX, int* outY)
@@ -123,7 +149,7 @@ void N72GlyphAtlas::makeKeyHeader(const SkPaint& paint, N72GlyphKeyHeader* out)
 const N72GlyphEntry* N72GlyphAtlas::lookupFast(const N72GlyphKeyHeader& hdr,
                                                uint16_t glyphId)
 {
-    if (mTex == 0) {
+    if (mTex[mCurSlot] == 0) {
         return NULL;
     }
 
@@ -151,7 +177,8 @@ const N72GlyphEntry* N72GlyphAtlas::lookupOrUploadFast(const N72GlyphKeyHeader& 
                                                        SkGlyphCache* cache,
                                                        uint16_t glyphId,
                                                        void (*onBeforeReset)(void*),
-                                                       void* ctx)
+                                                       void* ctx,
+                                                       void (*onAtlasFlip)(GLuint, GLuint, void*))
 {
     if (!cache || !ensureTexture()) {
         return NULL;
@@ -239,14 +266,14 @@ const N72GlyphEntry* N72GlyphAtlas::lookupOrUploadFast(const N72GlyphKeyHeader& 
         }
     }
 
-    size_t needBytes = (size_t)gw * (size_t)gh * 2u;
-    if (needBytes > mScratchCap) {
-        uint8_t* p = (uint8_t*)realloc(mScratchLA, needBytes);
-        if (!p) {
-            return NULL;
+    if (mSlotSubmitted[mCurSlot]) {
+        int next = mCurSlot ^ 1;
+        GLuint oldTex = mTex[mCurSlot];
+        mCurSlot = next;
+        mSlotSubmitted[mCurSlot] = false;
+        if (onAtlasFlip) {
+            onAtlasFlip(oldTex, mTex[mCurSlot], ctx);
         }
-        mScratchLA = p;
-        mScratchCap = needBytes;
     }
 
     const uint8_t* src = (const uint8_t*)img;
@@ -254,7 +281,7 @@ const N72GlyphEntry* N72GlyphAtlas::lookupOrUploadFast(const N72GlyphKeyHeader& 
     if (glyph.fMaskFormat == SkMask::kBW_Format) {
         for (int y = 0; y < gh; y++) {
             const uint8_t* srow = src + (size_t)y * srcRb;
-            uint8_t* drow = mScratchLA + (size_t)y * (size_t)gw * 2u;
+            uint8_t* drow = mShadowLA + ((size_t)(ay + y) * ATLAS_W + (size_t)ax) * 2u;
             for (int x = 0; x < gw; x++) {
                 uint8_t a = (srow[x >> 3] & (0x80 >> (x & 7))) ? 0xFF : 0x00;
                 drow[x * 2 + 0] = a;
@@ -264,7 +291,7 @@ const N72GlyphEntry* N72GlyphAtlas::lookupOrUploadFast(const N72GlyphKeyHeader& 
     } else {
         for (int y = 0; y < gh; y++) {
             const uint8_t* srow = src + (size_t)y * srcRb;
-            uint8_t* drow = mScratchLA + (size_t)y * (size_t)gw * 2u;
+            uint8_t* drow = mShadowLA + ((size_t)(ay + y) * ATLAS_W + (size_t)ax) * 2u;
             for (int x = 0; x < gw; x++) {
                 uint8_t a = srow[x];
                 drow[x * 2 + 0] = a;
@@ -273,10 +300,10 @@ const N72GlyphEntry* N72GlyphAtlas::lookupOrUploadFast(const N72GlyphKeyHeader& 
         }
     }
 
-    glBindTexture(GL_TEXTURE_2D, mTex);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, ax, ay, gw, gh,
-                    GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE, mScratchLA);
+    if (ay < mDirtyTop[0]) mDirtyTop[0] = ay;
+    if (ay + gh > mDirtyBot[0]) mDirtyBot[0] = ay + gh;
+    if (ay < mDirtyTop[1]) mDirtyTop[1] = ay;
+    if (ay + gh > mDirtyBot[1]) mDirtyBot[1] = ay + gh;
 
     N72GlyphEntry& dst = mEntries[freeSlot];
     dst = key;
@@ -299,26 +326,68 @@ const N72GlyphEntry* N72GlyphAtlas::lookupOrUpload(const SkPaint& paint,
                                                    SkGlyphCache* cache,
                                                    uint16_t glyphId,
                                                    void (*onBeforeReset)(void*),
-                                                   void* ctx)
+                                                   void* ctx,
+                                                   void (*onAtlasFlip)(GLuint, GLuint, void*))
 {
     N72GlyphKeyHeader hdr;
     makeKeyHeader(paint, &hdr);
-    return lookupOrUploadFast(hdr, cache, glyphId, onBeforeReset, ctx);
+    return lookupOrUploadFast(hdr, cache, glyphId, onBeforeReset, ctx, onAtlasFlip);
+}
+
+void N72GlyphAtlas::commitUploads()
+{
+    int s = mCurSlot;
+    if (mTex[s] == 0 || !mShadowLA || mDirtyTop[s] >= mDirtyBot[s]) {
+        return;
+    }
+    int top = mDirtyTop[s] & ~3;
+    int bot = (mDirtyBot[s] + 3) & ~3;
+    if (top < 0) top = 0;
+    if (bot > ATLAS_H) bot = ATLAS_H;
+    if (bot <= top) {
+        return;
+    }
+    glBindTexture(GL_TEXTURE_2D, mTex[s]);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, top, ATLAS_W, bot - top,
+                    GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE,
+                    mShadowLA + (size_t)top * (size_t)ATLAS_W * 2u);
+    mDirtyTop[s] = ATLAS_H;
+    mDirtyBot[s] = 0;
+}
+
+void N72GlyphAtlas::markSubmitted()
+{
+    if (mTex[mCurSlot] != 0) {
+        mSlotSubmitted[mCurSlot] = true;
+    }
 }
 
 void N72GlyphAtlas::freeGl()
 {
-    if (mTex != 0) {
-        glDeleteTextures(1, &mTex);
-        mTex = 0;
+    for (int s = 0; s < 2; s++) {
+        if (mTex[s] != 0) {
+            glDeleteTextures(1, &mTex[s]);
+            mTex[s] = 0;
+        }
+        mSlotSubmitted[s] = false;
+        mDirtyTop[s] = ATLAS_H;
+        mDirtyBot[s] = 0;
     }
+    mCurSlot = 0;
     resetPacking();
+    mDirtyTop[0] = mDirtyTop[1] = ATLAS_H;
+    mDirtyBot[0] = mDirtyBot[1] = 0;
 }
 
 void N72GlyphAtlas::abandonGl()
 {
-    mTex = 0;
+    mTex[0] = mTex[1] = 0;
+    mCurSlot = 0;
+    mSlotSubmitted[0] = mSlotSubmitted[1] = false;
     resetPacking();
+    mDirtyTop[0] = mDirtyTop[1] = ATLAS_H;
+    mDirtyBot[0] = mDirtyBot[1] = 0;
 }
 
 /* ----------------------------------------------------- N72TexCache */
@@ -332,6 +401,7 @@ N72TexCache::N72TexCache()
       mPackBuf(NULL),
       mPackCap(0)
 {
+    memset(mBuckets, 0, sizeof(mBuckets));
 }
 
 N72TexCache::~N72TexCache()
@@ -341,7 +411,55 @@ N72TexCache::~N72TexCache()
     mPackBuf = NULL;
 }
 
-void N72TexCache::evictIfNeeded(size_t needed)
+uint32_t N72TexCache::bucketFor(const void* ref, size_t off)
+{
+    uintptr_t v = (uintptr_t)ref ^ ((uintptr_t)off * 2654435761u);
+    return (uint32_t)((v ^ (v >> 7) ^ (v >> 14)) & (BUCKETS - 1));
+}
+
+void N72TexCache::removeFromHash(Node* victim)
+{
+    if (!victim || !victim->pixelRef) {
+        return;
+    }
+    uint32_t b = bucketFor(victim->pixelRef, victim->offset);
+    Node** pp = &mBuckets[b];
+    while (*pp) {
+        if (*pp == victim) {
+            *pp = victim->hashNext;
+            victim->hashNext = NULL;
+            return;
+        }
+        pp = &(*pp)->hashNext;
+    }
+}
+
+void N72TexCache::removeNode(Node* victim, void (*onBeforeDelete)(void*), void* ctx, bool* flushed)
+{
+    if (!victim) {
+        return;
+    }
+    Node** pp = &mHead;
+    while (*pp) {
+        if (*pp == victim) {
+            *pp = victim->next;
+            break;
+        }
+        pp = &(*pp)->next;
+    }
+    removeFromHash(victim);
+    if (victim->tex) {
+        if (onBeforeDelete && !*flushed) {
+            onBeforeDelete(ctx);
+            *flushed = true;
+        }
+        glDeleteTextures(1, &victim->tex);
+    }
+    mBytesUsed -= victim->bytes;
+    free(victim);
+}
+
+void N72TexCache::evictIfNeeded(size_t needed, void (*onBeforeDelete)(void*), void* ctx, bool* flushed)
 {
     while (mBytesUsed + needed > MAX_BYTES && mHead) {
         Node* victim = NULL;
@@ -361,7 +479,12 @@ void N72TexCache::evictIfNeeded(size_t needed)
         } else {
             mHead = victim->next;
         }
+        removeFromHash(victim);
         if (victim->tex) {
+            if (onBeforeDelete && !*flushed) {
+                onBeforeDelete(ctx);
+                *flushed = true;
+            }
             glDeleteTextures(1, &victim->tex);
         }
         mBytesUsed -= victim->bytes;
@@ -369,7 +492,8 @@ void N72TexCache::evictIfNeeded(size_t needed)
     }
 }
 
-bool N72TexCache::acquire(const SkBitmap& bitmap, N72TexInfo* out)
+bool N72TexCache::acquire(const SkBitmap& bitmap, N72TexInfo* out,
+                          void (*onBeforeDelete)(void*), void* ctx)
 {
     if (bitmap.empty() || bitmap.width() <= 0 || bitmap.height() <= 0) {
         return false;
@@ -382,29 +506,24 @@ bool N72TexCache::acquire(const SkBitmap& bitmap, N72TexInfo* out)
     uint16_t h = (uint16_t)bitmap.height();
     uint8_t cfg = (uint8_t)bitmap.getConfig();
 
+    Node* staleMatch = NULL;
     if (ref != NULL) {
-        Node* prev = NULL;
-        for (Node* cur = mHead; cur; prev = cur, cur = cur->next) {
-            if (cur->pixelRef == ref &&
-                cur->offset == refOff &&
-                cur->genId == gen &&
-                cur->w == w &&
-                cur->h == h &&
-                cur->cfg == cfg) {
-                cur->lruSeq = ++mSeq;
-                if (prev != NULL) {
-                    prev->next = cur->next;
-                    cur->next = mHead;
-                    mHead = cur;
+        uint32_t b = bucketFor(ref, refOff);
+        for (Node* cur = mBuckets[b]; cur; cur = cur->hashNext) {
+            if (cur->pixelRef == ref && cur->offset == refOff) {
+                if (cur->genId == gen && cur->w == w && cur->h == h && cur->cfg == cfg) {
+                    cur->lruSeq = ++mSeq;
+                    mHits++;
+                    out->tex = cur->tex;
+                    out->width = cur->w;
+                    out->height = cur->h;
+                    out->uScale = cur->uScale;
+                    out->vScale = cur->vScale;
+                    out->isAlphaOnly = cur->isAlphaOnly;
+                    return true;
                 }
-                mHits++;
-                out->tex = cur->tex;
-                out->width = cur->w;
-                out->height = cur->h;
-                out->uScale = cur->uScale;
-                out->vScale = cur->vScale;
-                out->isAlphaOnly = cur->isAlphaOnly;
-                return true;
+                staleMatch = cur;
+                break;
             }
         }
     }
@@ -519,12 +638,28 @@ bool N72TexCache::acquire(const SkBitmap& bitmap, N72TexInfo* out)
         }
     }
 
-    evictIfNeeded(texBytes);
+    bool flushed = false;
+    size_t extraBytes = 0;
+    if (staleMatch) {
+        extraBytes = (texBytes > staleMatch->bytes) ? (texBytes - staleMatch->bytes) : 0;
+    } else {
+        extraBytes = texBytes;
+    }
+    evictIfNeeded(extraBytes, onBeforeDelete, ctx, &flushed);
 
     GLuint tex = 0;
-    glGenTextures(1, &tex);
-    if (tex == 0) {
-        return false;
+    if (staleMatch && staleMatch->tex) {
+        /* Flush queued quads using old generation before reusing texture name */
+        if (onBeforeDelete && !flushed) {
+            onBeforeDelete(ctx);
+            flushed = true;
+        }
+        tex = staleMatch->tex;
+    } else {
+        glGenTextures(1, &tex);
+        if (tex == 0) {
+            return false;
+        }
     }
     glBindTexture(GL_TEXTURE_2D, tex);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -534,13 +669,25 @@ bool N72TexCache::acquire(const SkBitmap& bitmap, N72TexInfo* out)
     glPixelStorei(GL_UNPACK_ALIGNMENT, (glType == GL_UNSIGNED_SHORT_5_6_5) ? 2 : 1);
     glTexImage2D(GL_TEXTURE_2D, 0, glFmt, uw, uh, 0, glFmt, glType, uploadPtr);
 
-    Node* node = (Node*)calloc(1, sizeof(Node));
-    if (!node) {
-        glDeleteTextures(1, &tex);
-        return false;
+    Node* node = staleMatch;
+    if (node) {
+        mBytesUsed -= node->bytes;
+    } else {
+        node = (Node*)calloc(1, sizeof(Node));
+        if (!node) {
+            glDeleteTextures(1, &tex);
+            return false;
+        }
+        node->pixelRef = ref;
+        node->offset = refOff;
+        node->next = mHead;
+        mHead = node;
+        if (ref != NULL) {
+            uint32_t b = bucketFor(ref, refOff);
+            node->hashNext = mBuckets[b];
+            mBuckets[b] = node;
+        }
     }
-    node->pixelRef = ref;
-    node->offset = refOff;
     node->genId = gen;
     node->w = w;
     node->h = h;
@@ -551,8 +698,6 @@ bool N72TexCache::acquire(const SkBitmap& bitmap, N72TexInfo* out)
     node->vScale = 1.0f;
     node->bytes = texBytes;
     node->lruSeq = ++mSeq;
-    node->next = mHead;
-    mHead = node;
     mBytesUsed += texBytes;
 
     out->tex = tex;
@@ -576,6 +721,7 @@ void N72TexCache::freeGl()
         cur = nxt;
     }
     mHead = NULL;
+    memset(mBuckets, 0, sizeof(mBuckets));
     mBytesUsed = 0;
 }
 
@@ -588,6 +734,7 @@ void N72TexCache::abandonGl()
         cur = nxt;
     }
     mHead = NULL;
+    memset(mBuckets, 0, sizeof(mBuckets));
     mBytesUsed = 0;
 }
 
@@ -607,8 +754,9 @@ N72OpCache::~N72OpCache()
     abandonGl();
 }
 
-void N72OpCache::evictIfNeeded(size_t needed)
+void N72OpCache::evictIfNeeded(size_t needed, void (*onBeforeDelete)(void*), void* ctx)
 {
+    bool flushed = false;
     while (mBytesUsed + needed > MAX_BYTES && mHead) {
         Entry* victim = NULL;
         Entry* victimPrev = NULL;
@@ -628,6 +776,10 @@ void N72OpCache::evictIfNeeded(size_t needed)
             mHead = victim->next;
         }
         if (victim->tex) {
+            if (onBeforeDelete && !flushed) {
+                onBeforeDelete(ctx);
+                flushed = true;
+            }
             glDeleteTextures(1, &victim->tex);
         }
         mBytesUsed -= victim->bytes;
@@ -657,13 +809,14 @@ GLuint N72OpCache::lookup(uint64_t key, int* outW, int* outH)
     return 0;
 }
 
-GLuint N72OpCache::uploadCached(uint64_t key, int w, int h, const uint32_t* pixels)
+GLuint N72OpCache::uploadCached(uint64_t key, int w, int h, const uint32_t* pixels,
+                                void (*onBeforeDelete)(void*), void* ctx)
 {
     if (key == 0 || !pixels || w <= 0 || h <= 0) {
         return 0;
     }
     size_t bytes = (size_t)w * (size_t)h * 4u;
-    evictIfNeeded(bytes);
+    evictIfNeeded(bytes, onBeforeDelete, ctx);
 
     GLuint tex = 0;
     glGenTextures(1, &tex);

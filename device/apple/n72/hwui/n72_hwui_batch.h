@@ -59,6 +59,7 @@ public:
                       const N72Vertex* verts, uint32_t count);
 
     void flush();
+    void remapTexture(GLuint oldTex, GLuint newTex);
 
     bool empty() const { return mVertexCount == 0; }
     int viewWidth() const { return mViewW; }

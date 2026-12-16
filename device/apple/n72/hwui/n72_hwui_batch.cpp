@@ -104,6 +104,18 @@ void N72Batcher::beginFrame(int vw, int vh, int ox, int oy)
     mBucketCount = 0;
 }
 
+void N72Batcher::remapTexture(GLuint oldTex, GLuint newTex)
+{
+    if (oldTex == 0 || oldTex == newTex) {
+        return;
+    }
+    for (uint32_t i = 0; i < mBucketCount; i++) {
+        if (mBuckets[i].tex == oldTex) {
+            mBuckets[i].tex = newTex;
+        }
+    }
+}
+
 N72DrawBucket* N72Batcher::getBucket(GLuint tex, GLenum src, GLenum dst,
                                      int sx, int sy, int sw, int sh,
                                      bool indexedQuads)

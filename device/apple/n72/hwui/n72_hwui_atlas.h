@@ -57,15 +57,20 @@ public:
                                             SkGlyphCache* cache,
                                             uint16_t glyphId,
                                             void (*onBeforeReset)(void*) = NULL,
-                                            void* ctx = NULL);
+                                            void* ctx = NULL,
+                                            void (*onAtlasFlip)(GLuint oldTex, GLuint newTex, void* ctx) = NULL);
 
     const N72GlyphEntry* lookupOrUpload(const SkPaint& paint,
                                         SkGlyphCache* cache,
                                         uint16_t glyphId,
                                         void (*onBeforeReset)(void*) = NULL,
-                                        void* ctx = NULL);
+                                        void* ctx = NULL,
+                                        void (*onAtlasFlip)(GLuint oldTex, GLuint newTex, void* ctx) = NULL);
 
-    GLuint texture() const { return mTex; }
+    void commitUploads();
+    void markSubmitted();
+
+    GLuint texture() const { return mTex[mCurSlot]; }
     uint32_t hits() const { return mHits; }
     uint32_t misses() const { return mMisses; }
 
@@ -77,15 +82,18 @@ private:
     void resetPacking();
     bool allocRect(int w, int h, int* outX, int* outY);
 
-    GLuint mTex;
+    GLuint mTex[2];
+    int mCurSlot;
+    bool mSlotSubmitted[2];
+    int mDirtyTop[2];
+    int mDirtyBot[2];
+    uint8_t* mShadowLA;
     int mShelfX;
     int mShelfY;
     int mShelfH;
     uint32_t mHits;
     uint32_t mMisses;
     N72GlyphEntry mEntries[HASH_CAP];
-    uint8_t* mScratchLA;
-    size_t mScratchCap;
 
     N72GlyphAtlas(const N72GlyphAtlas&);
     N72GlyphAtlas& operator=(const N72GlyphAtlas&);
@@ -102,12 +110,16 @@ struct N72TexInfo {
 
 class N72TexCache {
 public:
-    enum { MAX_BYTES = 4 * 1024 * 1024 };
+    enum {
+        MAX_BYTES = 4 * 1024 * 1024,
+        BUCKETS = 128
+    };
 
     N72TexCache();
     ~N72TexCache();
 
-    bool acquire(const SkBitmap& bitmap, N72TexInfo* out);
+    bool acquire(const SkBitmap& bitmap, N72TexInfo* out,
+                 void (*onBeforeDelete)(void*) = NULL, void* ctx = NULL);
 
     uint32_t hits() const { return mHits; }
     uint32_t misses() const { return mMisses; }
@@ -131,10 +143,15 @@ private:
         size_t bytes;
         uint32_t lruSeq;
         Node* next;
+        Node* hashNext;
     };
 
-    void evictIfNeeded(size_t needed);
+    static uint32_t bucketFor(const void* ref, size_t off);
+    void removeFromHash(Node* victim);
+    void removeNode(Node* victim, void (*onBeforeDelete)(void*), void* ctx, bool* flushed);
+    void evictIfNeeded(size_t needed, void (*onBeforeDelete)(void*), void* ctx, bool* flushed);
     Node* mHead;
+    Node* mBuckets[BUCKETS];
     size_t mBytesUsed;
     uint32_t mSeq;
     uint32_t mHits;
@@ -157,7 +174,8 @@ public:
     ~N72OpCache();
 
     GLuint lookup(uint64_t key, int* outW, int* outH);
-    GLuint uploadCached(uint64_t key, int w, int h, const uint32_t* pixels);
+    GLuint uploadCached(uint64_t key, int w, int h, const uint32_t* pixels,
+                        void (*onBeforeDelete)(void*) = NULL, void* ctx = NULL);
     GLuint uploadScratch(int w, int h, const uint32_t* pixels);
 
     void freeGl();
@@ -174,7 +192,7 @@ private:
         Entry* next;
     };
 
-    void evictIfNeeded(size_t needed);
+    void evictIfNeeded(size_t needed, void (*onBeforeDelete)(void*), void* ctx);
     Entry* mHead;
     size_t mBytesUsed;
     uint32_t mSeq;

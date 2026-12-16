@@ -56,7 +56,7 @@ PRODUCT_COPY_FILES += \
 
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.sf.lcd_density=160 \
-    dalvik.vm.heapsize=24m \
+    dalvik.vm.heapsize=16m \
     dalvik.vm.heapgrowthlimit=16m \
     dalvik.vm.dexopt-flags=m=y \
     ro.carrier=wifi-only \

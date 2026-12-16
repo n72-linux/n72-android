@@ -310,24 +310,12 @@ static int mbx_tex_alloc(struct backend *b, struct gl_texture *t)
 	t->gpu = buf.gpu;
 	t->handle = buf.handle;
 	t->twiddled = twiddled;
-	memset(t->store, 0, off);
+	if (!t->skip_zero)
+		memset(t->store, 0, off);
 	return 0;
 }
 
 static void mbx_tex_sync(struct backend *b, struct gl_texture *t);
-
-static void mbx_tex_free(struct backend *b, struct gl_texture *t)
-{
-	struct mbx_backend *m = (struct mbx_backend *)b;
-	struct mbx_buf buf = { .cpu = t->store, .gpu = t->gpu, .handle = t->handle,
-			       .size = (t->store_size + 4095) & ~4095u, .cached = !t->rt };
-
-	if (b->frame_open && t->used_frame == b->frame_id)
-		b->ops->flush(b);
-	mbx_tex_sync(b, t);	/* the memory must outlive the render that samples it */
-	mbx_free(m->fd, &buf);
-	t->store = NULL;
-}
 
 /*
  * Asynchronous frames (MBX_TA_ASYNC, N72_GLES_ASYNC=1, the default): the
@@ -339,18 +327,57 @@ static void mbx_tex_free(struct backend *b, struct gl_texture *t)
  */
 static pthread_mutex_t mbx_submit_lock = PTHREAD_MUTEX_INITIALIZER;
 static int async_fd = -1;
-static uint32_t async_seq;	/* the job still rendering, 0: none */
+static uint32_t async_seq;	/* newest job still rendering, 0: none */
+static uint32_t async_done_seq;	/* newest seq known finished */
 /*
- * The frames (backend.frame_id) of the last submissions: the kernel queues
- * asynchronous frames (apple-mbx: MBX_TA_QUEUE, three of them) and a
+ * The frames (backend.frame_id -> seq) of the last submissions: the kernel
+ * queues asynchronous frames (apple-mbx: MBX_TA_QUEUE, three of them) and a
  * submission waits for a free slot, so a frame submitted longer ago than
  * that is complete; twice as many are remembered here, to be on the safe
- * side of a kernel with a longer queue. 0: none.
+ * side of a kernel with a longer queue. frame_id == 0: empty slot.
  */
 #define ASYNC_FRAMES	8
-static uint32_t async_frames[ASYNC_FRAMES];
+struct async_frame_rec {
+	uint32_t frame_id;
+	uint32_t seq;
+};
+static struct async_frame_rec async_frames[ASYNC_FRAMES];
 static unsigned async_frames_at;
 static uint32_t async_fenced_gpu;	/* the running job's target, fenced for the display (0: not) */
+
+/*
+ * Retired GPU texture stores orphaned by glTexImage2D or glDeleteTextures
+ * while still sampled by an in-flight async frame: freed once that frame's
+ * seq finishes so the UI thread does not stall synchronously.
+ */
+#define RETIRED_BUFS	32
+struct retired_buf {
+	int fd;
+	struct mbx_buf buf;
+	uint32_t seq;
+};
+static struct retired_buf retired_bufs[RETIRED_BUFS];
+static int retired_count;
+
+static void mbx_reap_retired_locked(int filter_fd, uint32_t done_seq, int reap_all)
+{
+	int i;
+
+	if (!retired_count)
+		return;
+	for (i = 0; i < RETIRED_BUFS; i++) {
+		struct retired_buf *r = &retired_bufs[i];
+		if (!r->buf.cpu)
+			continue;
+		if (filter_fd >= 0 && r->fd != filter_fd)
+			continue;
+		if (!reap_all && (int32_t)(r->seq - done_seq) > 0)
+			continue;
+		mbx_free(r->fd, &r->buf);
+		memset(r, 0, sizeof(*r));
+		retired_count--;
+	}
+}
 
 #ifdef N72_GLES_DEBUG
 /*
@@ -396,37 +423,62 @@ static void tline_frame(void)
 }
 #endif
 
-static void mbx_gpu_sync_locked(void)
+static int mbx_gpu_wait_seq_locked(uint32_t target_seq)
 {
 	struct mbx_wait w = { 0 };
+	unsigned i;
 #ifdef N72_GLES_DEBUG
 	uint64_t t0;
 #endif
 
-	if (!async_seq)
-		return;
+	if (!async_seq || !target_seq) {
+		mbx_reap_retired_locked(async_fd, 0, !async_seq);
+		return 0;
+	}
 #ifdef N72_GLES_DEBUG
 	t0 = tline_on() ? mbx_now_us() : 0;
 #endif
-	w.wait_seq = async_seq;
+	w.wait_seq = target_seq;
 	w.timeout_ms = 1000;
-	if (mbx_wait_jobs(async_fd, &w))
-		fprintf(stderr, "be_mbx: waiting for frame %u failed: %s\n", async_seq, strerror(errno));
+	if (mbx_wait_jobs(async_fd, &w)) {
+		fprintf(stderr, "be_mbx: waiting for seq %u failed: %s\n", target_seq, strerror(errno));
+		return -1;
+	}
 #ifdef N72_GLES_DEBUG
 	if (t0)
 		tline.sync_us += mbx_now_us() - t0;
 #endif
-	__atomic_store_n(&async_seq, 0u, __ATOMIC_RELEASE);
-	async_fenced_gpu = 0;
-	memset(async_frames, 0, sizeof(async_frames));
+	if ((int32_t)(target_seq - async_done_seq) > 0 || async_done_seq == 0)
+		async_done_seq = target_seq;
+	for (i = 0; i < ASYNC_FRAMES; i++) {
+		if (async_frames[i].frame_id && (int32_t)(async_frames[i].seq - target_seq) <= 0)
+			async_frames[i].frame_id = 0;
+	}
+	if ((int32_t)(async_seq - target_seq) <= 0) {
+		__atomic_store_n(&async_seq, 0u, __ATOMIC_RELEASE);
+		async_fenced_gpu = 0;
+		memset(async_frames, 0, sizeof(async_frames));
+		mbx_reap_retired_locked(-1, 0, 1);
+	} else {
+		mbx_reap_retired_locked(async_fd, target_seq, 0);
+	}
+	return 0;
+}
+
+static void mbx_gpu_sync_locked(void)
+{
+	(void)mbx_gpu_wait_seq_locked(async_seq);
 }
 
 static void mbx_gpu_sync(void)
 {
-	if (!__atomic_load_n(&async_seq, __ATOMIC_ACQUIRE))
+	if (!__atomic_load_n(&async_seq, __ATOMIC_ACQUIRE) && !retired_count)
 		return;
 	pthread_mutex_lock(&mbx_submit_lock);
-	mbx_gpu_sync_locked();
+	if (async_seq)
+		mbx_gpu_sync_locked();
+	else
+		mbx_reap_retired_locked(-1, 0, 1);
 	pthread_mutex_unlock(&mbx_submit_lock);
 }
 
@@ -446,11 +498,8 @@ static uint32_t next_frame_id(void)
 
 /*
  * The CPU is about to write or free a texture's store. Only frames the
- * kernel has not finished can still read it: those are among the last few
- * submitted (async_frames: queued ones have not even been tiled yet). A
- * texture none of them used needs no wait. Render-target textures are also
- * written by the GPU (as a frame's target, by 2D copies): those wait for
- * whatever is queued or running.
+ * kernel has not finished can still read it: wait only on the exact seq
+ * of the frame that sampled it (not the newest queued frame).
  */
 static void mbx_tex_sync(struct backend *b, struct gl_texture *t)
 {
@@ -463,15 +512,117 @@ static void mbx_tex_sync(struct backend *b, struct gl_texture *t)
 	if (async_seq) {
 		if (t->rt) {
 			mbx_gpu_sync_locked();
-		} else {
-			for (i = 0; i < ASYNC_FRAMES; i++)
-				if (async_frames[i] && async_frames[i] == t->used_frame) {
-					mbx_gpu_sync_locked();
+		} else if (t->used_frame) {
+			for (i = 0; i < ASYNC_FRAMES; i++) {
+				if (async_frames[i].frame_id == t->used_frame) {
+					(void)mbx_gpu_wait_seq_locked(async_frames[i].seq);
 					break;
 				}
+			}
 		}
 	}
 	pthread_mutex_unlock(&mbx_submit_lock);
+}
+
+static int mbx_tex_busy(struct backend *b, struct gl_texture *t)
+{
+	struct mbx_backend *m = (struct mbx_backend *)b;
+	unsigned i;
+	int busy = 0;
+
+	if (!t->used_frame || !__atomic_load_n(&async_seq, __ATOMIC_ACQUIRE))
+		return 0;
+	pthread_mutex_lock(&mbx_submit_lock);
+	if (async_seq && async_fd == m->fd) {
+		for (i = 0; i < ASYNC_FRAMES; i++) {
+			if (async_frames[i].frame_id == t->used_frame) {
+				busy = 1;
+				break;
+			}
+		}
+	}
+	pthread_mutex_unlock(&mbx_submit_lock);
+	return busy;
+}
+
+static void mbx_tex_free(struct backend *b, struct gl_texture *t)
+{
+	struct mbx_backend *m = (struct mbx_backend *)b;
+	struct mbx_buf buf = { .cpu = t->store, .gpu = t->gpu, .handle = t->handle,
+			       .size = (t->store_size + 4095) & ~4095u, .cached = !t->rt };
+	uint32_t busy_seq = 0;
+	unsigned i;
+	int slot = -1;
+
+	if (!t->store)
+		return;
+	if (b->frame_open && t->used_frame == b->frame_id)
+		b->ops->flush(b);
+
+	pthread_mutex_lock(&mbx_submit_lock);
+	if (async_seq && async_fd == m->fd) {
+		if (t->rt) {
+			busy_seq = async_seq;
+		} else if (t->used_frame) {
+			for (i = 0; i < ASYNC_FRAMES; i++) {
+				if (async_frames[i].frame_id == t->used_frame) {
+					busy_seq = async_frames[i].seq;
+					break;
+				}
+			}
+		}
+	}
+	if (!busy_seq) {
+		mbx_reap_retired_locked(m->fd, async_done_seq, !async_seq);
+		pthread_mutex_unlock(&mbx_submit_lock);
+		mbx_free(m->fd, &buf);
+		t->store = NULL;
+		return;
+	}
+
+	/* Retire without waiting so the UI thread does not stall behind the GPU */
+	if (async_done_seq)
+		mbx_reap_retired_locked(m->fd, async_done_seq, 0);
+	for (i = 0; i < RETIRED_BUFS; i++) {
+		if (!retired_bufs[i].buf.cpu) {
+			slot = (int)i;
+			break;
+		}
+	}
+	if (slot < 0) {
+		uint32_t oldest_seq = 0;
+		for (i = 0; i < RETIRED_BUFS; i++) {
+			if (retired_bufs[i].fd == m->fd &&
+			    (oldest_seq == 0 || (int32_t)(retired_bufs[i].seq - oldest_seq) < 0))
+				oldest_seq = retired_bufs[i].seq;
+		}
+		if (oldest_seq && mbx_gpu_wait_seq_locked(oldest_seq) == 0) {
+			for (i = 0; i < RETIRED_BUFS; i++) {
+				if (!retired_bufs[i].buf.cpu) {
+					slot = (int)i;
+					break;
+				}
+			}
+		}
+	}
+	if (slot >= 0) {
+		retired_bufs[slot].fd = m->fd;
+		retired_bufs[slot].buf = buf;
+		retired_bufs[slot].seq = busy_seq;
+		retired_count++;
+		pthread_mutex_unlock(&mbx_submit_lock);
+		t->store = NULL;
+		return;
+	}
+	/* Ring full and wait failed: block on busy_seq to avoid GPU UAF */
+	if (mbx_gpu_wait_seq_locked(busy_seq) == 0) {
+		pthread_mutex_unlock(&mbx_submit_lock);
+		mbx_free(m->fd, &buf);
+		t->store = NULL;
+		return;
+	}
+	pthread_mutex_unlock(&mbx_submit_lock);
+	t->store = NULL;
 }
 
 /*
@@ -1355,8 +1506,17 @@ static int mbx_be_flush(struct backend *b)
 	pthread_mutex_lock(&mbx_submit_lock);
 	ret = mbx_ta_submit(m->fd, &fr);
 	if (!ret && (fr.flags & MBX_TA_ASYNC)) {
+		unsigned slot = async_frames_at++ % ASYNC_FRAMES;
+		uint32_t retired_seq = async_frames[slot].seq;
+
+		if (async_fd == m->fd && retired_seq) {
+			if ((int32_t)(retired_seq - async_done_seq) > 0 || async_done_seq == 0)
+				async_done_seq = retired_seq;
+			mbx_reap_retired_locked(m->fd, async_done_seq, 0);
+		}
 		async_fd = m->fd;
-		async_frames[async_frames_at++ % ASYNC_FRAMES] = b->frame_id;
+		async_frames[slot].frame_id = b->frame_id;
+		async_frames[slot].seq = fr.seq;
 		async_fenced_gpu = (fr.status & MBX_TA_STATUS_FENCED) ? fr.dst_gpu : 0;
 		__atomic_store_n(&async_seq, fr.seq, __ATOMIC_RELEASE);
 	}
@@ -1560,6 +1720,7 @@ static void mbx_destroy(struct backend *b)
 	pthread_mutex_lock(&mbx_submit_lock);
 	if (async_fd == m->fd)
 		mbx_gpu_sync_locked();
+	mbx_reap_retired_locked(m->fd, 0, 1);
 	pthread_mutex_unlock(&mbx_submit_lock);
 	mbx_tl_meshes_free(m);
 	if (m->dummy_tex.cpu)
@@ -1575,6 +1736,7 @@ static const struct be_ops mbx_ops = {
 	.tex_free = mbx_tex_free,
 	.tex_dirty = mbx_tex_dirty,
 	.tex_sync = mbx_tex_sync,
+	.tex_busy = mbx_tex_busy,
 	.target_cpu_read = mbx_target_cpu_read,
 	.sync = mbx_be_sync,
 	.sync_scanout = mbx_be_sync_scanout,

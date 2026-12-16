@@ -63,6 +63,77 @@ struct n72_fb_context {
 static pthread_mutex_t g_mbx_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_mbx_fd = -1;
 
+#define N72_LOCK_RANGE_SLOTS 16
+struct n72_lock_range {
+	const struct n72_private_handle_t *hnd;
+	uint32_t off;
+	uint32_t len;
+};
+static pthread_mutex_t g_lock_range_mtx = PTHREAD_MUTEX_INITIALIZER;
+static struct n72_lock_range g_lock_ranges[N72_LOCK_RANGE_SLOTS];
+
+static void record_lock_range(const struct n72_private_handle_t *hnd, int t, int h)
+{
+	uint32_t off, len;
+	int bpp, stride_bytes, i, free_slot = -1;
+
+	if (!hnd || h <= 0 || t < 0 || t + h > hnd->height || h >= hnd->height) {
+		pthread_mutex_lock(&g_lock_range_mtx);
+		for (i = 0; i < N72_LOCK_RANGE_SLOTS; i++) {
+			if (g_lock_ranges[i].hnd == hnd)
+				g_lock_ranges[i].hnd = NULL;
+		}
+		pthread_mutex_unlock(&g_lock_range_mtx);
+		return;
+	}
+	bpp = bpp_for_format(hnd->format);
+	stride_bytes = hnd->stride_px * bpp;
+	if (stride_bytes <= 0)
+		return;
+	off = (uint32_t)hnd->offset + (uint32_t)t * (uint32_t)stride_bytes;
+	len = (uint32_t)h * (uint32_t)stride_bytes;
+	if (off >= (uint32_t)hnd->size)
+		return;
+	if (off + len > (uint32_t)hnd->size)
+		len = (uint32_t)hnd->size - off;
+
+	pthread_mutex_lock(&g_lock_range_mtx);
+	for (i = 0; i < N72_LOCK_RANGE_SLOTS; i++) {
+		if (g_lock_ranges[i].hnd == hnd) {
+			g_lock_ranges[i].off = off;
+			g_lock_ranges[i].len = len;
+			pthread_mutex_unlock(&g_lock_range_mtx);
+			return;
+		}
+		if (g_lock_ranges[i].hnd == NULL && free_slot < 0)
+			free_slot = i;
+	}
+	if (free_slot >= 0) {
+		g_lock_ranges[free_slot].hnd = hnd;
+		g_lock_ranges[free_slot].off = off;
+		g_lock_ranges[free_slot].len = len;
+	}
+	pthread_mutex_unlock(&g_lock_range_mtx);
+}
+
+static int take_lock_range(const struct n72_private_handle_t *hnd, uint32_t *off, uint32_t *len)
+{
+	int i;
+
+	pthread_mutex_lock(&g_lock_range_mtx);
+	for (i = 0; i < N72_LOCK_RANGE_SLOTS; i++) {
+		if (g_lock_ranges[i].hnd == hnd) {
+			*off = g_lock_ranges[i].off;
+			*len = g_lock_ranges[i].len;
+			g_lock_ranges[i].hnd = NULL;
+			pthread_mutex_unlock(&g_lock_range_mtx);
+			return 1;
+		}
+	}
+	pthread_mutex_unlock(&g_lock_range_mtx);
+	return 0;
+}
+
 static int mbx_is_apple_mbx(int fd)
 {
 	char name[16] = "";
@@ -212,7 +283,7 @@ static int n72_gralloc_lock(struct gralloc_module_t const *module,
 	struct n72_private_handle_t *hnd = (struct n72_private_handle_t *)handle;
 	volatile struct n72_buf_meta *meta;
 	int err;
-	(void)module; (void)l; (void)t; (void)w; (void)h;
+	(void)module; (void)l; (void)w;
 
 	if (!hnd || hnd->magic != N72_GRALLOC_MAGIC)
 		return -EINVAL;
@@ -242,6 +313,7 @@ static int n72_gralloc_lock(struct gralloc_module_t const *module,
 		hnd->flags &= ~(N72_BUF_FLAG_GPU_WRITTEN | N72_BUF_FLAG_BGRA);
 		if (meta)
 			meta->writer = N72_WRITER_CPU;
+		record_lock_range(hnd, t, h);
 	}
 
 	*vaddr = (uint8_t *)hnd->cpu_base + hnd->offset;
@@ -259,14 +331,25 @@ static int n72_gralloc_unlock(struct gralloc_module_t const *module,
 
 	if (hnd->flags & N72_BUF_FLAG_SW_WRITTEN) {
 		volatile struct n72_buf_meta *meta = n72_handle_meta(hnd);
+		uint32_t off = 0, len = 0;
+		int partial = take_lock_range(hnd, &off, &len);
 		if (meta) {
 			meta->writer = N72_WRITER_CPU;
 			meta->seq++;
 		}
 		if ((hnd->flags & (N72_BUF_FLAG_MBX | N72_BUF_FLAG_CACHED)) ==
 		    (N72_BUF_FLAG_MBX | N72_BUF_FLAG_CACHED)) {
-			n72_gem_sync(n72_get_mbx_fd(), hnd->mbx_handle, MBX_SYNC_CLEAN,
-				     0, (uint32_t)hnd->size);
+			int mfd = n72_get_mbx_fd();
+			if (partial) {
+				n72_gem_sync(mfd, hnd->mbx_handle, MBX_SYNC_CLEAN, off, len);
+				if (meta) {
+					n72_gem_sync(mfd, hnd->mbx_handle, MBX_SYNC_CLEAN,
+						     (uint32_t)hnd->meta_off, (uint32_t)sizeof(*meta));
+				}
+			} else {
+				n72_gem_sync(mfd, hnd->mbx_handle, MBX_SYNC_CLEAN,
+					     0, (uint32_t)hnd->size);
+			}
 		}
 		hnd->flags &= ~N72_BUF_FLAG_SW_WRITTEN;
 	}
@@ -434,14 +517,19 @@ static void n72_kms_wait_flip(struct n72_fb_context *ctx)
 {
 	struct pollfd pfd;
 	char evbuf[256];
+	int pr;
 
 	if (!ctx->flip_pending || ctx->kms_fd < 0)
 		return;
 	pfd.fd = ctx->kms_fd;
 	pfd.events = POLLIN;
-	if (poll(&pfd, 1, 200) > 0)
+	pr = poll(&pfd, 1, 200);
+	if (pr > 0) {
 		(void)read(ctx->kms_fd, evbuf, sizeof(evbuf));
-	ctx->flip_pending = 0;
+		ctx->flip_pending = 0;
+	} else if (pr == 0) {
+		LOGW("n72_kms_wait_flip: vblank poll timeout");
+	}
 }
 
 static void n72_kms_flip(struct n72_fb_context *ctx, uint32_t fb_id)
@@ -480,7 +568,7 @@ static void n72_kms_flip(struct n72_fb_context *ctx, uint32_t fb_id)
 		pf.fb_id = fb_id;
 		pf.flags = DRM_MODE_PAGE_FLIP_EVENT;
 
-		for (tries = 0; tries < 50; tries++) {
+		for (tries = 0; tries < 10; tries++) {
 			if (ioctl(ctx->kms_fd, DRM_IOCTL_MODE_PAGE_FLIP, &pf) == 0) {
 				ctx->flip_pending = 1;
 				if (!s_kms_async)
@@ -489,7 +577,7 @@ static void n72_kms_flip(struct n72_fb_context *ctx, uint32_t fb_id)
 			}
 			if (errno != EBUSY)
 				break;
-			usleep(2000);
+			usleep(1000);
 		}
 	}
 }
@@ -570,8 +658,14 @@ static int n72_fb_post(struct framebuffer_device_t *dev, buffer_handle_t buffer)
 	    is_bgra) {
 		uint32_t fb_id = n72_kms_get_fb(ctx, hnd);
 		if (fb_id) {
+			static int s_kms_snap = -1;
 			n72_kms_flip(ctx, fb_id);
-			if (access("/dev/.kms_snap_req", F_OK) == 0 && hnd->cpu_base) {
+			if (s_kms_snap < 0) {
+				char prop[16] = "0";
+				property_get("debug.n72.kms_snap", prop, "0");
+				s_kms_snap = (prop[0] == '1') ? 1 : 0;
+			}
+			if (s_kms_snap && access("/dev/.kms_snap_req", F_OK) == 0 && hnd->cpu_base) {
 				int sfd = open("/data/local/tmp/kms_snap.raw",
 					       O_WRONLY | O_CREAT | O_TRUNC, 0644);
 				if (sfd >= 0) {

@@ -106,12 +106,12 @@ static void tex_release_store(struct gl_context *c, struct gl_texture *t)
 		t->external = 0;
 		t->linear_stride = 0;
 	} else if (t->store && c->be) {
-		tex_sync(c, t);
 		c->be->ops->tex_free(c->be, t);
 	}
 	free(t->cpu_backup);
 	t->cpu_backup = NULL;
 	t->evicted = 0;
+	t->used_frame = 0;
 	t->store = NULL;
 	t->gpu = 0;
 	t->handle = 0;
@@ -720,7 +720,19 @@ static inline uint32_t conv16x2(uint32_t v, int conv)
 
 static inline uint32_t conv32(uint32_t v, int conv)
 {
-	return conv == CONV_SWAP_RB ? (v & 0xff00ff00u) | (v >> 16 & 0xff) | (v & 0xff) << 16 : v;
+	if (conv != CONV_SWAP_RB)
+		return v;
+#if defined(__arm__) && !defined(N72_HOST)
+	{
+		uint32_t out;
+		__asm__("rev %0, %1\n\t"
+			"ror %0, %0, #8"
+			: "=r"(out) : "r"(v));
+		return out;
+	}
+#else
+	return (v & 0xff00ff00u) | (v >> 16 & 0xff) | (v & 0xff) << 16;
+#endif
 }
 
 #define ALWAYS_INLINE static inline __attribute__((always_inline))
@@ -1114,7 +1126,13 @@ GL_API void GL_APIENTRY glTexImage2D(GLenum target, GLint level, GLint internalf
 	if (level == 0) {
 		int sw = pow2_at_least(w < 8 ? 8 : w), sh = pow2_at_least(h < 8 ? 8 : h), i;
 
-		tex_before_modify(c, t);
+		if (pixels && t->store && !t->rt && !t->external &&
+		    !(c->frame_open && c->be && t->used_frame == c->be->frame_id) &&
+		    c->be->ops->tex_busy && c->be->ops->tex_busy(c->be, t)) {
+			tex_release_store(c, t);
+		} else {
+			tex_before_modify(c, t);
+		}
 		if ((t->store || t->evicted) &&
 		    (t->w != w || t->h != h || (t->fmt != fmt && !(t->rt && w && h))))
 			tex_release_store(c, t);
@@ -1131,9 +1149,13 @@ GL_API void GL_APIENTRY glTexImage2D(GLenum target, GLint level, GLint internalf
 			t->gl_format = format;
 			maxlevels = (t->lw > t->lh ? t->lw : t->lh) + 1;
 			t->levels = t->generate_mipmap && sw == w && sh == h ? maxlevels : 1;
+			t->skip_zero = (pixels && sw == w && sh == h && t->levels == 1 && !t->rt) ? 1 : 0;
 			/* the backend lays the levels out (linear or twiddled) and allocates the store */
-			if (tex_alloc_evict(c, t))
+			if (tex_alloc_evict(c, t)) {
+				t->skip_zero = 0;
 				GL_ERR(GL_OUT_OF_MEMORY);
+			}
+			t->skip_zero = 0;
 		} else if (t->name) {
 			t->lru_seq = tex_lru_next(c);
 		}

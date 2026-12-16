@@ -13,7 +13,7 @@ ro.product.board=n72
 ro.carrier=wifi-only
 ro.radio.noril=yes
 ro.telephony.call_ring.multiple=false
-dalvik.vm.heapsize=24m
+dalvik.vm.heapsize=16m
 dalvik.vm.heapgrowthlimit=16m
 dalvik.vm.dexopt-flags=m=y
 windowsmgr.max_events_per_sec=60

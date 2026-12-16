@@ -428,9 +428,20 @@ private:
                      uint64_t cacheKey);
     int allocFboSlot(int w, int h);
     uint8_t* ensureSwScratch(size_t bytes);
-    void flushBatcher() { mBatcher.flush(); mScratchPending = 0; }
+    void flushBatcher() {
+        bool hadWork = !mBatcher.empty();
+        mGlyphAtlas.commitUploads();
+        mBatcher.flush();
+        if (hadWork) {
+            mGlyphAtlas.markSubmitted();
+        }
+        mScratchPending = 0;
+    }
     static void beforeAtlasResetCb(void* ctx) {
         static_cast<N72HwuiCanvas*>(ctx)->flushBatcher();
+    }
+    static void onAtlasFlipCb(GLuint oldTex, GLuint newTex, void* ctx) {
+        static_cast<N72HwuiCanvas*>(ctx)->mBatcher.remapTexture(oldTex, newTex);
     }
     bool isInFboLayer() const {
         return mLayerDepth > 0 && mLayers[mLayerDepth - 1].active &&
@@ -552,6 +563,7 @@ void N72HwuiCanvas::freeGlResources()
         }
         memset(&mFboPool[i], 0, sizeof(mFboPool[i]));
     }
+    mBatcher.beginFrame(mWidth, mHeight, 0, 0);
 }
 
 void N72HwuiCanvas::abandonGlResources()
@@ -560,6 +572,7 @@ void N72HwuiCanvas::abandonGlResources()
     mTexCache.abandonGl();
     mOpCache.abandonGl();
     memset(mFboPool, 0, sizeof(mFboPool));
+    mBatcher.beginFrame(mWidth, mHeight, 0, 0);
 }
 
 bool N72HwuiCanvas::getViewport(SkIPoint* size) const
@@ -875,15 +888,21 @@ int N72HwuiCanvas::allocFboSlot(int w, int h)
             return -1;
         }
     }
-    if (f.w != w || f.h != h) {
+    if (f.w < w || f.h < h) {
+        int bw = (w < 64) ? 64 : ((w + 63) & ~63);
+        int bh = (h < 64) ? 64 : ((h + 63) & ~63);
+        if (bw > 1024) bw = 1024;
+        if (bh > 1024) bh = 1024;
+        int nw = (bw > f.w) ? bw : f.w;
+        int nh = (bh > f.h) ? bh : f.h;
         glBindTexture(GL_TEXTURE_2D, f.tex);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-        f.w = w;
-        f.h = h;
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, nw, nh, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        f.w = nw;
+        f.h = nh;
     }
     p_glBindFramebufferOES(GL_FRAMEBUFFER_OES, f.fbo);
     p_glFramebufferTexture2DOES(GL_FRAMEBUFFER_OES, GL_COLOR_ATTACHMENT0_OES,
@@ -899,10 +918,13 @@ int N72HwuiCanvas::allocFboSlot(int w, int h)
 int N72HwuiCanvas::saveLayer(const SkRect* bounds, const SkPaint* paint, SaveFlags flags)
 {
     bool clipToLayer = (flags & kClipToLayer_SaveFlag) != 0;
-    if (!clipToLayer && bounds != NULL &&
-        (!paint || (paint->getAlpha() == 255 && !paint->getXfermode() &&
-                    !paint->getColorFilter() && !paint->getMaskFilter()))) {
-        return this->SkCanvas::save(flags);
+    if (!paint || (paint->getAlpha() == 255 && !paint->getXfermode() &&
+                   !paint->getColorFilter() && !paint->getMaskFilter())) {
+        int count = this->SkCanvas::save(flags);
+        if (clipToLayer && bounds != NULL) {
+            this->SkCanvas::clipRect(*bounds, SkRegion::kIntersect_Op);
+        }
+        return count;
     }
 
     int count = this->SkCanvas::save(flags);
@@ -970,10 +992,10 @@ int N72HwuiCanvas::saveLayer(const SkRect* bounds, const SkPaint* paint, SaveFla
         if (slot >= 0) {
             GLuint newFbo = mFboPool[slot].fbo;
             p_glBindFramebufferOES(GL_FRAMEBUFFER_OES, newFbo);
-            glDisable(GL_SCISSOR_TEST);
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(0, 0, ir.width(), ir.height());
             glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
             glClear(GL_COLOR_BUFFER_BIT);
-            glEnable(GL_SCISSOR_TEST);
 
             mCurrentFbo = newFbo;
             mBatcher.beginFrame(ir.width(), ir.height(), ir.fLeft, ir.fTop);
@@ -1020,17 +1042,19 @@ void N72HwuiCanvas::restore()
         GLuint fboTex = mFboPool[rec.fboIdx].tex;
         this->SkCanvas::restore();
 
+        float u1 = (float)rec.bounds.width() / (float)mFboPool[rec.fboIdx].w;
+        float v1 = (float)rec.bounds.height() / (float)mFboPool[rec.fboIdx].h;
         float xy[8] = {
             (float)rec.bounds.fLeft,  (float)rec.bounds.fTop,
             (float)rec.bounds.fRight, (float)rec.bounds.fTop,
             (float)rec.bounds.fRight, (float)rec.bounds.fBottom,
             (float)rec.bounds.fLeft,  (float)rec.bounds.fBottom
         };
-        /* GL FBO texture has bottom=v0, top=v1 relative to Y-down parent ortho */
-        static const float uv[8] = {
-            0.0f, 1.0f,
-            1.0f, 1.0f,
-            1.0f, 0.0f,
+        /* GL FBO texture has bottom=0, top=v1 relative to Y-down parent ortho */
+        float uv[8] = {
+            0.0f, v1,
+            u1,   v1,
+            u1,   0.0f,
             0.0f, 0.0f
         };
         uint8_t a = rec.alpha;
@@ -1212,7 +1236,8 @@ void N72HwuiCanvas::runFallback(FallbackKind kind, const SkRect* localBounds,
     }
 
     if (cacheKey != 0) {
-        tex = mOpCache.uploadCached(cacheKey, w, h, (const uint32_t*)pixels);
+        tex = mOpCache.uploadCached(cacheKey, w, h, (const uint32_t*)pixels,
+                                    beforeAtlasResetCb, this);
     } else {
         if (mScratchPending >= N72OpCache::SCRATCH_SLOTS) {
             flushBatcher();
@@ -1883,7 +1908,7 @@ void N72HwuiCanvas::drawBitmapQuad(const SkBitmap& bitmap, const SkIRect* src,
     }
 
     N72TexInfo ti;
-    if (!mTexCache.acquire(bitmap, &ti)) {
+    if (!mTexCache.acquire(bitmap, &ti, beforeAtlasResetCb, this)) {
         return;
     }
 
@@ -2109,7 +2134,7 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
                     return;
                 }
                 ent = mGlyphAtlas.lookupOrUploadFast(glyphHdr, gc, glyphs[i],
-                                                     beforeAtlasResetCb, this);
+                                                     beforeAtlasResetCb, this, onAtlasFlipCb);
             }
             if (ent) {
                 advX += ent->advanceX;
@@ -2127,7 +2152,6 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
     bool pureTrans = (m.getType() <= SkMatrix::kTranslate_Mask);
     float tx = pureTrans ? SkScalarToFloat(m.getTranslateX()) : 0.0f;
     float ty = pureTrans ? SkScalarToFloat(m.getTranslateY()) : 0.0f;
-    GLuint atlasTex = 0;
 
     for (int i = 0; i < count; i++) {
         uint16_t gid = glyphs[i];
@@ -2138,7 +2162,7 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
                 break;
             }
             ent = mGlyphAtlas.lookupOrUploadFast(glyphHdr, gc, gid,
-                                                 beforeAtlasResetCb, this);
+                                                 beforeAtlasResetCb, this, onAtlasFlipCb);
         }
 
         float gxOrigin, gyOrigin;
@@ -2160,9 +2184,7 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
         if (!ent || ent->empty) {
             continue;
         }
-        if (atlasTex == 0) {
-            atlasTex = mGlyphAtlas.texture();
-        }
+        GLuint atlasTex = mGlyphAtlas.texture();
 
         float l = gxOrigin + (float)ent->left;
         float t = gyOrigin + (float)ent->top;

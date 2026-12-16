@@ -238,6 +238,8 @@ struct be_ops {
 	/* the CPU is about to write or free tex->store: wait while a frame still rendering
 	 * samples (or renders into) it; may be NULL (then sync) */
 	void (*tex_sync)(struct backend *, struct gl_texture *);
+	/* non-zero if an in-flight async frame may still read tex->store; may be NULL */
+	int (*tex_busy)(struct backend *, struct gl_texture *);
 	uint32_t (*tex_index)(const struct gl_texture *, int level, int x, int y);	/* pixel index in level */
 	/* Frames */
 	void (*begin)(struct backend *, struct be_target *);
@@ -334,6 +336,7 @@ struct gl_texture {
 	uint32_t dirty_lo;		/* byte sub-range lower bound when dirty */
 	uint32_t dirty_hi;		/* byte sub-range upper bound when dirty */
 	uint8_t evicted;		/* 1: resident in cpu_backup instead of GPU storage */
+	uint8_t skip_zero;		/* 1: next alloc is overwritten immediately; skip memset */
 	int dirty;
 	struct gl_texture *next;	/* hash chain */
 };
