@@ -109,7 +109,7 @@ public final class RosieActivity extends Activity {
         homeLayer.addView(mWorkspace, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Iconic Curved Metallic Rosie Dock (58dp height, hosts curved page scroll indicator)
+        // Sense 3.5 button bar (stock button_bar_height = 56px; hosts the curved page thumb)
         mDock = new RosieDockView(this);
         mDock.setListener(new RosieDockView.Listener() {
             @Override public void onAppsClicked() { openDrawer(); }
@@ -117,7 +117,7 @@ public final class RosieActivity extends Activity {
             @Override public void onPersonalizeClicked() { showPersonalizeDialog(); }
         });
         homeLayer.addView(mDock, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, (int) (58 * d)));
+            ViewGroup.LayoutParams.MATCH_PARENT, (int) (56 * d)));
 
         // Optional compact Soft Back/Menu pill for single-button convenience
         mSoftNavBar = new LinearLayout(this);

@@ -11,12 +11,20 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 
 /**
- * Unified curved HTC Sense Rosie dock matched to media_1796242624235_b118a5d8.jpg + rosie_navbar:
- * - Sculpted brushed-chrome top arch framing 3 flush, curved dark-glass segments separated by recessed seams:
- *   Left wing (Apps: circled up-arrow ^), Center wide arch (Music + note), Right wing (Personalize: +).
- * - Pre-caches resting dock bitmap for fast ARMv6 software blits.
+ * Clean-room HTC Sense 3.5 (Pico HVGA) Rosie button bar, measured from the stock
+ * launcher_21 / button_bar layouts and Scrollbar curve integers:
+ * - Two 147x56 smoked-glass buttons (left x=13, right x=160) with a ~21px rounded
+ *   outer-top corner, 1px #B3B3B3 rim, #7D7D7D->#262626 upper gloss, hard step to a
+ *   near-black translucent lower body; HTC lime two-step gradient when pressed.
+ * - 25x25 white glyph over an 11sp white label (shadow 1,1,1) in each button:
+ *   "All apps" (4x4 dot grid) and, on the Wi-Fi-only iPod, "Music" in place of "Phone".
+ * - 26x3 page thumb riding the parabola through (0,25) (160,6) (320,25), rotated to the
+ *   tangent, sliding across (320 - 26) px of travel.
+ * Rest and pressed states are pre-rendered once per size so onDraw only blits bitmaps
+ * and emits one drawLines batch for the thumb (allocation-free).
  */
 public final class RosieDockView extends View {
     public interface Listener {
@@ -25,19 +33,36 @@ public final class RosieDockView extends View {
         void onPersonalizeClicked();
     }
 
+    private static final float BTN_W = 147f;
+    private static final float BTN_TOP = 6f;
+    private static final float BTN_CORNER = 21f;
+    private static final float LEFT_X = 13f;
+    private static final float THUMB_W = 26f;
+    private static final int THUMB_SEGS = 4;
+
     private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint mTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF mRect = new RectF();
     private Listener mListener;
-    private int mPressedZone = -1; // 0=left, 1=center, 2=right
+    private int mPressedZone = -1; // 0=left (All apps), 1=right (Music)
 
     private Bitmap mCachedRest;
+    private final Bitmap[] mCachedPressed = new Bitmap[2];
     private int mCacheW, mCacheH;
 
     private float mScrollProg = 0.5f;
     private boolean mScrollActive = false;
-    private int mPageCount = 5;
-    private final Path mTrackPath = new Path();
-    private final float[] mThumbPts = new float[10 * 4];
+    private final float[] mThumbPts = new float[THUMB_SEGS * 4];
+    private boolean mLongPressFired = false;
+    private final Runnable mLongPressRun = new Runnable() {
+        @Override public void run() {
+            // Sense: long-press the bar to open Personalize (iPod has no Menu key)
+            mLongPressFired = true;
+            mPressedZone = -1;
+            invalidate();
+            if (mListener != null) mListener.onPersonalizeClicked();
+        }
+    };
     private final Runnable mFadeOutRun = new Runnable() {
         @Override public void run() {
             mScrollActive = false;
@@ -64,30 +89,47 @@ public final class RosieDockView extends View {
     }
 
     @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        removeCallbacks(mFadeOutRun);
+        removeCallbacks(mLongPressRun);
+    }
+
+    @Override
     public boolean onTouchEvent(MotionEvent event) {
         int zone = hitTest(event.getX(), event.getY());
-        int action = event.getActionMasked();
+        int action = event.getAction() & MotionEvent.ACTION_MASK;
         if (action == MotionEvent.ACTION_DOWN) {
             mPressedZone = zone;
+            mLongPressFired = false;
+            removeCallbacks(mLongPressRun);
+            postDelayed(mLongPressRun, ViewConfiguration.getLongPressTimeout());
             invalidate();
             return true;
         } else if (action == MotionEvent.ACTION_MOVE) {
-            if (zone != mPressedZone) {
-                mPressedZone = (zone >= 0) ? zone : -1;
+            if (zone != mPressedZone && mPressedZone >= 0) {
+                mPressedZone = -1;
+                removeCallbacks(mLongPressRun);
                 invalidate();
             }
             return true;
         } else if (action == MotionEvent.ACTION_UP) {
+            removeCallbacks(mLongPressRun);
+            if (mLongPressFired) {
+                mLongPressFired = false;
+                return true;
+            }
             int hit = mPressedZone;
             mPressedZone = -1;
             invalidate();
             if (hit >= 0 && hit == zone && mListener != null) {
                 if (hit == 0) mListener.onAppsClicked();
-                else if (hit == 1) mListener.onCenterClicked();
-                else mListener.onPersonalizeClicked();
+                else mListener.onCenterClicked();
             }
             return true;
         } else if (action == MotionEvent.ACTION_CANCEL) {
+            removeCallbacks(mLongPressRun);
+            mLongPressFired = false;
             mPressedZone = -1;
             invalidate();
             return true;
@@ -98,176 +140,219 @@ public final class RosieDockView extends View {
     private int hitTest(float x, float y) {
         int w = getWidth();
         int h = getHeight();
-        if (w <= 0 || y < 0 || y > h) return -1;
-        if (x < w * 0.24f) return 0;
-        if (x > w * 0.76f) return 2;
-        return 1;
+        if (w <= 0 || y < 0 || y > h || x < 0 || x > w) return -1;
+        return (x < w * 0.5f) ? 0 : 1;
     }
 
-    private static float archY(float x, float w, float sideY, float peakY) {
-        float t = x / w;
-        return (1f - t) * (1f - t) * sideY + 2f * (1f - t) * t * peakY + t * t * sideY;
+    /** Stock Scrollbar curve: y = a(x - 160)^2 + 6 through (0,25) (160,6) (320,25), in dp. */
+    private static float curveY(float xDp) {
+        float t = xDp - 160f;
+        return 6f + (19f / (160f * 160f)) * t * t;
     }
 
-    private void ensureRestCache(int w, int h, float d) {
+    private float sx(float dpX, int w) {
+        return dpX * (w / 320f);
+    }
+
+    private void ensureCaches(int w, int h, float d) {
         if (mCachedRest != null && !mCachedRest.isRecycled() && mCacheW == w && mCacheH == h) return;
-        if (mCachedRest != null) mCachedRest.recycle();
+        recycleCaches();
         mCacheW = w;
         mCacheH = h;
-
         mCachedRest = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(mCachedRest);
-        renderDock(c, w, h, d, -1);
+        renderButton(c, 0, w, h, d, false, 0f);
+        renderButton(c, 1, w, h, d, false, 0f);
+        renderTrack(c, w, d);
+
+        int bw = Math.round(sx(BTN_W, w)) + 2;
+        for (int i = 0; i < 2; i++) {
+            mCachedPressed[i] = Bitmap.createBitmap(bw, h, Bitmap.Config.ARGB_8888);
+            Canvas pc = new Canvas(mCachedPressed[i]);
+            renderButton(pc, i, w, h, d, true, buttonLeft(i, w));
+        }
     }
 
-    private void renderDock(Canvas c, int w, int h, float d, int pressedZone) {
-        float sideY = h * 0.42f;
-        float peakCtrlY = -h * 0.14f;
-        float innerSideY = sideY + 6f * d;
-        float innerPeakCtrlY = peakCtrlY + 6f * d;
-        float sepL = w * 0.23f;
-        float sepR = w * 0.77f;
-
-        // 1) Outer sweeping brushed-chrome metallic arch bezel
-        Path outerArch = new Path();
-        outerArch.moveTo(0, sideY);
-        outerArch.quadTo(w * 0.5f, peakCtrlY, w, sideY);
-        outerArch.lineTo(w, h);
-        outerArch.lineTo(0, h);
-        outerArch.close();
-
-        Path outerRim = new Path();
-        outerRim.moveTo(0, sideY);
-        outerRim.quadTo(w * 0.5f, peakCtrlY, w, sideY);
-
-        mPaint.setStyle(Paint.Style.STROKE);
-        mPaint.setStrokeWidth(6f * d);
-        mPaint.setShader(null);
-        mPaint.setColor(0x52000000);
-        c.drawPath(outerRim, mPaint);
-
-        mPaint.setStyle(Paint.Style.FILL);
-        mPaint.setColor(0xFFFFFFFF);
-        mPaint.setShader(new LinearGradient(0, 0, 0, h,
-            new int[] { 0xFFD8DEE6, 0xFF8A929E, 0xFF30353E, 0xFF101318 },
-            new float[] { 0f, 0.22f, 0.58f, 1f }, Shader.TileMode.CLAMP));
-        c.drawPath(outerArch, mPaint);
-        mPaint.setShader(null);
-
-        mPaint.setStyle(Paint.Style.STROKE);
-        mPaint.setStrokeWidth(Math.max(1f, 1.4f * d));
-        mPaint.setColor(0xE8F6F9FC);
-        c.drawPath(outerRim, mPaint);
-        mPaint.setStyle(Paint.Style.FILL);
-
-        // 2) Three sculpted dark-glass rounded capsules inset inside brushed-chrome dock arch
-        float padX = 7f * d;
-        float gapX = 3f * d;
-        float botY = h - 4.5f * d;
-        float cr = 5f * d;
-        float[][] segs = {
-            { padX, sepL - gapX },
-            { sepL + gapX, sepR - gapX },
-            { sepR + gapX, w - padX },
-        };
-        for (int i = 0; i < 3; i++) {
-            float sx0 = segs[i][0];
-            float sx1 = segs[i][1];
-            float smid = (sx0 + sx1) * 0.5f;
-            float yL = archY(sx0, w, innerSideY, innerPeakCtrlY);
-            float yR = archY(sx1, w, innerSideY, innerPeakCtrlY);
-            float yMid = archY(smid, w, innerSideY, innerPeakCtrlY) - (i == 1 ? 4f * d : 1f * d);
-
-            Path segPath = new Path();
-            segPath.moveTo(sx0, yL + cr);
-            segPath.quadTo(sx0, yL, sx0 + cr, archY(sx0 + cr, w, innerSideY, innerPeakCtrlY));
-            segPath.quadTo(smid, yMid, sx1 - cr, archY(sx1 - cr, w, innerSideY, innerPeakCtrlY));
-            segPath.quadTo(sx1, yR, sx1, yR + cr);
-            segPath.lineTo(sx1, botY - cr);
-            segPath.quadTo(sx1, botY, sx1 - cr, botY);
-            segPath.lineTo(sx0 + cr, botY);
-            segPath.quadTo(sx0, botY, sx0, botY - cr);
-            segPath.close();
-
-            c.save();
-            c.clipPath(segPath);
-            mPaint.setColor(0xFFFFFFFF);
-            if (pressedZone == i) {
-                mPaint.setShader(new LinearGradient(0, 0, 0, botY,
-                    new int[] { 0xFFA2EA28, 0xFF7FB118, 0xFF4D7706 },
-                    new float[] { 0f, 0.55f, 1f }, Shader.TileMode.CLAMP));
-            } else {
-                mPaint.setShader(new LinearGradient(0, innerSideY - 6f * d, 0, botY,
-                    new int[] { 0xFF525A66, 0xFF22272F, 0xFF0D1015, 0xFF1A1F26 },
-                    new float[] { 0f, 0.44f, 0.54f, 1f }, Shader.TileMode.CLAMP));
-            }
-            c.drawRect(sx0, 0, sx1, botY, mPaint);
-            mPaint.setShader(null);
-            c.restore();
-
-            mPaint.setStyle(Paint.Style.STROKE);
-            mPaint.setStrokeWidth(Math.max(1f, 1.1f * d));
-            mPaint.setColor(pressedZone == i ? 0xFFD0F7A7 : 0x88A6B0BC);
-            c.drawPath(segPath, mPaint);
-            mPaint.setStyle(Paint.Style.FILL);
+    private void recycleCaches() {
+        if (mCachedRest != null) mCachedRest.recycle();
+        mCachedRest = null;
+        for (int i = 0; i < 2; i++) {
+            if (mCachedPressed[i] != null) mCachedPressed[i].recycle();
+            mCachedPressed[i] = null;
         }
+    }
 
-        // 3) Glyphs matching EVO 4G photo:
-        // Left: Circled up-chevron (All Apps)
-        float lcx = (padX + sepL) * 0.5f;
-        float lcy = (archY(lcx, w, innerSideY, innerPeakCtrlY) + botY) * 0.52f;
-        float iconR = 9f * d;
+    private float buttonLeft(int idx, int w) {
+        return idx == 0 ? sx(LEFT_X, w) : sx(LEFT_X + BTN_W, w);
+    }
+
+    /** Renders one button. originX shifts drawing so a pressed bitmap starts at its button's left edge. */
+    private void renderButton(Canvas c, int idx, int w, int h, float d, boolean pressed, float originX) {
+        float x0 = buttonLeft(idx, w) - originX;
+        float x1 = x0 + sx(BTN_W, w);
+        float top = BTN_TOP * d;
+        float bot = h;
+        float r = BTN_CORNER * d;
+        float stepY = top + 25f * d; // hard gloss step (stock y=31 of 56)
+
+        Path p = new Path();
+        if (idx == 0) {
+            p.moveTo(x0, bot);
+            p.lineTo(x0, top + r);
+            p.quadTo(x0, top, x0 + r, top);
+            p.lineTo(x1, top);
+            p.lineTo(x1, bot);
+        } else {
+            p.moveTo(x0, bot);
+            p.lineTo(x0, top);
+            p.lineTo(x1 - r, top);
+            p.quadTo(x1, top, x1, top + r);
+            p.lineTo(x1, bot);
+        }
+        p.close();
+
+        c.save();
+        c.clipPath(p);
+        mPaint.setStyle(Paint.Style.FILL);
+        mPaint.setColor(0xFFFFFFFF);
+        if (pressed) {
+            mPaint.setShader(new LinearGradient(0, top, 0, stepY,
+                0xFFBBED44, 0xFFA7CF51, Shader.TileMode.CLAMP));
+            c.drawRect(x0, top, x1, stepY, mPaint);
+            mPaint.setShader(new LinearGradient(0, stepY, 0, bot,
+                0xFF8CBE1B, 0xFF669216, Shader.TileMode.CLAMP));
+            c.drawRect(x0, stepY, x1, bot, mPaint);
+            mPaint.setShader(null);
+            mPaint.setColor(0xFFD2F385);
+            c.drawRect(x0, top, x1, top + Math.max(1f, d), mPaint);
+        } else {
+            mPaint.setShader(new LinearGradient(0, top, 0, stepY,
+                0xC87D7D7D, 0xAF262626, Shader.TileMode.CLAMP));
+            c.drawRect(x0, top, x1, stepY, mPaint);
+            mPaint.setShader(new LinearGradient(0, stepY, 0, bot,
+                0xA6000000, 0xAA0E0E0E, Shader.TileMode.CLAMP));
+            c.drawRect(x0, stepY, x1, bot, mPaint);
+            // Inner-seam darkening (stock glass deepens toward the centre divider)
+            float seamW = sx(40f, w);
+            if (idx == 0) {
+                mPaint.setShader(new LinearGradient(x1 - seamW, 0, x1, 0,
+                    0x00000000, 0x30000000, Shader.TileMode.CLAMP));
+                c.drawRect(x1 - seamW, top, x1, bot, mPaint);
+            } else {
+                mPaint.setShader(new LinearGradient(x0, 0, x0 + seamW, 0,
+                    0x30000000, 0x00000000, Shader.TileMode.CLAMP));
+                c.drawRect(x0, top, x0 + seamW, bot, mPaint);
+            }
+            mPaint.setShader(null);
+            mPaint.setColor(0xDCB3B3B3);
+            c.drawRect(x0, top, x1, top + Math.max(1f, d), mPaint);
+        }
+        mPaint.setShader(null);
+        c.restore();
+
+        // 1px dark outline (stock #80000000) and centre seam
         mPaint.setStyle(Paint.Style.STROKE);
-        mPaint.setStrokeWidth(1.6f * d);
-        mPaint.setColor(0xFFF0F4F8);
-        c.drawCircle(lcx, lcy, iconR, mPaint);
-        Path upArr = new Path();
-        upArr.moveTo(lcx - 4f * d, lcy + 1.5f * d);
-        upArr.lineTo(lcx, lcy - 3f * d);
-        upArr.lineTo(lcx + 4f * d, lcy + 1.5f * d);
-        c.drawPath(upArr, mPaint);
+        mPaint.setStrokeWidth(Math.max(1f, d));
+        mPaint.setColor(0x80000000);
+        c.drawPath(p, mPaint);
         mPaint.setStyle(Paint.Style.FILL);
 
-        // Center: Music note + "Music" cleanly inside wide arch
-        float mcy = (archY(w * 0.5f, w, innerSideY, innerPeakCtrlY) + botY) * 0.52f;
-        float noteX = w * 0.415f;
-        mPaint.setColor(0xFFFFFFFF);
-        c.drawCircle(noteX - 3.5f * d, mcy + 2.5f * d, 3.0f * d, mPaint);
-        c.drawRect(noteX - 1.2f * d, mcy - 8.0f * d, noteX + 0.8f * d, mcy + 2.5f * d, mPaint);
-        c.drawRect(noteX - 1.2f * d, mcy - 8.0f * d, noteX + 6.2f * d, mcy - 5.0f * d, mPaint);
-
-        mTextPaint.setTypeface(Typeface.SANS_SERIF);
-        mTextPaint.setTextSize(14f * d);
-        mTextPaint.setTextAlign(Paint.Align.LEFT);
+        // Glyph (25x25) above 11sp label, bottom-aligned with 4px padding
+        float cx = (x0 + x1) * 0.5f;
+        mTextPaint.setTypeface(Typeface.DEFAULT);
+        mTextPaint.setTextSize(11f * d);
+        mTextPaint.setTextAlign(Paint.Align.CENTER);
         Paint.FontMetrics fm = mTextPaint.getFontMetrics();
-        float textY = mcy - (fm.ascent + fm.descent) * 0.5f;
-        mTextPaint.setColor(0xCC000000);
-        c.drawText("Music", w * 0.465f, textY - 1f, mTextPaint);
+        float baseline = bot - 4f * d - fm.descent;
+        float iconBottom = baseline + fm.ascent - 1f * d;
+        float iconTop = iconBottom - 25f * d;
+        if (idx == 0) drawAllAppsGlyph(c, cx, iconTop, d);
+        else drawMusicGlyph(c, cx, iconTop, d);
+
+        String label = idx == 0 ? "All apps" : "Music";
         mTextPaint.setColor(0xFFFFFFFF);
-        c.drawText("Music", w * 0.465f, textY, mTextPaint);
+        mTextPaint.setShadowLayer(1f, 1f * d, 1f * d, 0xFF000000);
+        c.drawText(label, cx, baseline, mTextPaint);
+        mTextPaint.setShadowLayer(0f, 0f, 0f, 0);
+    }
 
-        // Right: Classic Sense '+' Personalize icon
-        float rcx = (sepR + (w - padX)) * 0.5f;
-        float rcy = (archY(rcx, w, innerSideY, innerPeakCtrlY) + botY) * 0.52f;
-        float arm = 6.5f * d;
-        float th = 1.4f * d;
-        mPaint.setColor(0xFFF0F4F8);
-        c.drawRect(rcx - arm, rcy - th, rcx + arm, rcy + th, mPaint);
-        c.drawRect(rcx - th, rcy - arm, rcx + th, rcy + arm, mPaint);
+    /** 4x4 grid of rounded white squares (home_icon_all_apps). */
+    private void drawAllAppsGlyph(Canvas c, float cx, float top, float d) {
+        float cell = 4f * d;
+        float gap = 2.2f * d;
+        float total = 4f * cell + 3f * gap;
+        float left = cx - total * 0.5f;
+        float t0 = top + (25f * d - total) * 0.5f;
+        mPaint.setShader(null);
+        for (int pass = 0; pass < 2; pass++) {
+            mPaint.setColor(pass == 0 ? 0x99000000 : 0xFFFFFFFF);
+            float off = pass == 0 ? 1f * d : 0f;
+            for (int r = 0; r < 4; r++) {
+                for (int col = 0; col < 4; col++) {
+                    float l = left + col * (cell + gap) + off;
+                    float tt = t0 + r * (cell + gap) + off;
+                    mRect.set(l, tt, l + cell, tt + cell);
+                    c.drawRoundRect(mRect, 0.8f * d, 0.8f * d, mPaint);
+                }
+            }
+        }
+    }
 
-        // 4) Static subtle curved page-track groove baked into dock rest cache
-        buildArchSegmentPath(mTrackPath, w, sideY, peakCtrlY, 3.5f * d, 0.12f, 0.88f, 16);
+    /** Beamed eighth-note pair (Music replaces Phone on the Wi-Fi-only iPod). */
+    private void drawMusicGlyph(Canvas c, float cx, float top, float d) {
+        mPaint.setShader(null);
+        for (int pass = 0; pass < 2; pass++) {
+            float off = pass == 0 ? 1f * d : 0f;
+            mPaint.setColor(pass == 0 ? 0x99000000 : 0xFFFFFFFF);
+            float lx = cx - 5.5f * d + off;
+            float rx = cx + 6.5f * d + off;
+            float t = top + 3f * d + off;
+            // stems
+            c.drawRect(lx + 2.6f * d, t + 3f * d, lx + 4.4f * d, t + 16.5f * d, mPaint);
+            c.drawRect(rx + 2.6f * d, t, rx + 4.4f * d, t + 14f * d, mPaint);
+            // slanted beam
+            Path beam = new Path();
+            beam.moveTo(lx + 2.6f * d, t + 3f * d);
+            beam.lineTo(rx + 4.4f * d, t);
+            beam.lineTo(rx + 4.4f * d, t + 3.4f * d);
+            beam.lineTo(lx + 2.6f * d, t + 6.4f * d);
+            beam.close();
+            c.drawPath(beam, mPaint);
+            // note heads (tilted ovals)
+            c.save();
+            c.rotate(-20f, lx, t + 17f * d);
+            mRect.set(lx - 1.8f * d, t + 14.6f * d, lx + 4.6f * d, t + 19.4f * d);
+            c.drawOval(mRect, mPaint);
+            c.restore();
+            c.save();
+            c.rotate(-20f, rx, t + 14.5f * d);
+            mRect.set(rx - 1.8f * d, t + 12.1f * d, rx + 4.6f * d, t + 16.9f * d);
+            c.drawOval(mRect, mPaint);
+            c.restore();
+        }
+    }
+
+    /** Faint curved rail the thumb rides on (baked into the rest cache). */
+    private void renderTrack(Canvas c, int w, float d) {
+        Path track = new Path();
+        int steps = 24;
+        float x0 = THUMB_W * 0.5f;
+        float x1 = 320f - THUMB_W * 0.5f;
+        for (int i = 0; i <= steps; i++) {
+            float xd = x0 + (x1 - x0) * i / steps;
+            float px = sx(xd, w);
+            float py = (curveY(xd) - 3f) * d;
+            if (i == 0) track.moveTo(px, py);
+            else track.lineTo(px, py);
+        }
         mPaint.setShader(null);
         mPaint.setStyle(Paint.Style.STROKE);
         mPaint.setStrokeCap(Paint.Cap.ROUND);
-        mPaint.setStrokeWidth(3.0f * d);
-        mPaint.setColor(0x2E000000);
-        c.drawPath(mTrackPath, mPaint);
-        mPaint.setStrokeWidth(1.5f * d);
-        mPaint.setColor(0x28FFFFFF);
-        c.drawPath(mTrackPath, mPaint);
-        mPaint.setStyle(Paint.Style.FILL);
+        mPaint.setStrokeWidth(1f * d);
+        mPaint.setColor(0x33FFFFFF);
+        c.drawPath(track, mPaint);
         mPaint.setStrokeCap(Paint.Cap.BUTT);
+        mPaint.setStyle(Paint.Style.FILL);
     }
 
     @Override
@@ -277,70 +362,36 @@ public final class RosieDockView extends View {
         if (w <= 0 || h <= 0) return;
 
         float d = getResources().getDisplayMetrics().density;
-        if (mPressedZone < 0) {
-            ensureRestCache(w, h, d);
-            mPaint.setShader(null);
-            mPaint.setColor(0xFFFFFFFF);
-            canvas.drawBitmap(mCachedRest, 0f, 0f, mPaint);
-        } else {
-            renderDock(canvas, w, h, d, mPressedZone);
-        }
-
-        drawCurvedPageIndicator(canvas, w, h, d);
-    }
-
-    private void drawCurvedPageIndicator(Canvas canvas, int w, int h, float d) {
-        float sideY = h * 0.42f;
-        float peakCtrlY = -h * 0.14f;
-        float lift = 3.5f * d;
-
-        float trackStart = 0.12f;
-        float trackEnd = 0.88f;
-        float span = (trackEnd - trackStart) / mPageCount;
-        float startFrac = trackStart + mScrollProg * ((trackEnd - trackStart) - span);
-        float endFrac = startFrac + span;
-
-        int segs = 10;
-        float prevX = startFrac * w;
-        float prevY = archY(prevX, w, sideY, peakCtrlY) - lift;
-        for (int i = 0; i < segs; i++) {
-            float frac = startFrac + (endFrac - startFrac) * ((float) (i + 1) / segs);
-            float nx = frac * w;
-            float ny = archY(nx, w, sideY, peakCtrlY) - lift;
-            int k = i * 4;
-            mThumbPts[k]     = prevX;
-            mThumbPts[k + 1] = prevY;
-            mThumbPts[k + 2] = nx;
-            mThumbPts[k + 3] = ny;
-            prevX = nx;
-            prevY = ny;
-        }
-
-        // Emitted via drawLines -> pure GPU batched quads in libn72hwui (0 CPU fallbacks)
+        ensureCaches(w, h, d);
         mPaint.setShader(null);
-        mPaint.setMaskFilter(null);
-        mPaint.setPathEffect(null);
-        mPaint.setStyle(Paint.Style.STROKE);
-        mPaint.setStrokeWidth(5.0f * d);
-        mPaint.setColor(mScrollActive ? 0x889CE626 : 0x36FFFFFF);
-        canvas.drawLines(mThumbPts, mPaint);
-
-        mPaint.setStrokeWidth(2.6f * d);
-        mPaint.setColor(mScrollActive ? 0xFFF4FFF0 : 0xC0FFFFFF);
-        canvas.drawLines(mThumbPts, mPaint);
-
         mPaint.setStyle(Paint.Style.FILL);
+        mPaint.setColor(0xFFFFFFFF);
+        canvas.drawBitmap(mCachedRest, 0f, 0f, mPaint);
+        if (mPressedZone == 0 || mPressedZone == 1) {
+            canvas.drawBitmap(mCachedPressed[mPressedZone], buttonLeft(mPressedZone, w), 0f, mPaint);
+        }
+        drawThumb(canvas, w, d);
     }
 
-    private static void buildArchSegmentPath(Path out, int w, float sideY, float peakCtrlY,
-                                             float lift, float f0, float f1, int steps) {
-        out.reset();
-        for (int i = 0; i <= steps; i++) {
-            float frac = f0 + (f1 - f0) * ((float) i / steps);
-            float x = frac * w;
-            float y = archY(x, w, sideY, peakCtrlY) - lift;
-            if (i == 0) out.moveTo(x, y);
-            else out.lineTo(x, y);
+    private void drawThumb(Canvas canvas, int w, float d) {
+        // Stock: thumb left = trackWidth * pos, trackWidth = (x3 - x1) - thumbWidth
+        float left = (320f - THUMB_W) * mScrollProg;
+        for (int i = 0; i < THUMB_SEGS; i++) {
+            float xa = left + THUMB_W * i / THUMB_SEGS;
+            float xb = left + THUMB_W * (i + 1) / THUMB_SEGS;
+            int k = i * 4;
+            mThumbPts[k] = sx(xa, w);
+            mThumbPts[k + 1] = (curveY(xa) - 3f) * d;
+            mThumbPts[k + 2] = sx(xb, w);
+            mThumbPts[k + 3] = (curveY(xb) - 3f) * d;
         }
+        mPaint.setShader(null);
+        mPaint.setStyle(Paint.Style.STROKE);
+        mPaint.setStrokeCap(Paint.Cap.ROUND);
+        mPaint.setStrokeWidth(3f * d);
+        mPaint.setColor(mScrollActive ? 0xFFFFFFFF : 0xE6F4F4F4);
+        canvas.drawLines(mThumbPts, mPaint);
+        mPaint.setStrokeCap(Paint.Cap.BUTT);
+        mPaint.setStyle(Paint.Style.FILL);
     }
 }
