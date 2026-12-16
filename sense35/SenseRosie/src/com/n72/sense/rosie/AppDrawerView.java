@@ -61,12 +61,15 @@ public final class AppDrawerView extends LinearLayout {
 
     private final List<AppEntry> mAllApps = new ArrayList<AppEntry>();
     private final List<AppEntry> mShownApps = new ArrayList<AppEntry>();
+    private final android.os.Handler mUiHandler = new android.os.Handler();
     private final GridView mGrid;
     private final AppAdapter mAdapter;
     private final Button[] mTabs = new Button[3];
     private final Drawable[][] mTabBgs = new Drawable[3][2];
     private final Listener mListener;
     private int mTab = 0;
+    private volatile boolean mLoaded = false;
+    private volatile boolean mLoading = false;
 
     public AppDrawerView(Context context, Listener listener) {
         super(context);
@@ -315,32 +318,56 @@ public final class AppDrawerView extends LinearLayout {
         return new BitmapDrawable(getResources(), b);
     }
 
-    public void reloadApps() {
-        mAllApps.clear();
-        PackageManager pm = getContext().getPackageManager();
-        Intent query = new Intent(Intent.ACTION_MAIN);
-        query.addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> list = pm.queryIntentActivities(query, 0);
-        if (list != null) {
-            for (int i = 0; i < list.size(); i++) {
-                ResolveInfo ri = list.get(i);
-                AppEntry e = new AppEntry();
-                e.label = String.valueOf(ri.loadLabel(pm));
-                e.pkg = ri.activityInfo.packageName;
-                e.cls = ri.activityInfo.name;
-                e.icon = ri.loadIcon(pm);
-                e.isSystem = (ri.activityInfo.applicationInfo != null
-                    && (ri.activityInfo.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0);
-                mAllApps.add(e);
-            }
+    public void ensureAppsLoaded() {
+        if (!mLoaded && !mLoading) {
+            reloadApps();
         }
-        Collections.sort(mAllApps, new Comparator<AppEntry>() {
+    }
+
+    public void reloadApps() {
+        if (mLoading) {
+            return;
+        }
+        mLoading = true;
+        final PackageManager pm = getContext().getPackageManager();
+        new Thread(new Runnable() {
             @Override
-            public int compare(AppEntry a, AppEntry b) {
-                return a.label.compareToIgnoreCase(b.label);
+            public void run() {
+                final List<AppEntry> loaded = new ArrayList<AppEntry>();
+                Intent query = new Intent(Intent.ACTION_MAIN);
+                query.addCategory(Intent.CATEGORY_LAUNCHER);
+                List<ResolveInfo> list = pm.queryIntentActivities(query, 0);
+                if (list != null) {
+                    for (int i = 0; i < list.size(); i++) {
+                        ResolveInfo ri = list.get(i);
+                        AppEntry e = new AppEntry();
+                        e.label = String.valueOf(ri.loadLabel(pm));
+                        e.pkg = ri.activityInfo.packageName;
+                        e.cls = ri.activityInfo.name;
+                        e.icon = ri.loadIcon(pm);
+                        e.isSystem = (ri.activityInfo.applicationInfo != null
+                            && (ri.activityInfo.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0);
+                        loaded.add(e);
+                    }
+                }
+                Collections.sort(loaded, new Comparator<AppEntry>() {
+                    @Override
+                    public int compare(AppEntry a, AppEntry b) {
+                        return a.label.compareToIgnoreCase(b.label);
+                    }
+                });
+                mUiHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        mAllApps.clear();
+                        mAllApps.addAll(loaded);
+                        mLoaded = true;
+                        mLoading = false;
+                        filterApps();
+                    }
+                });
             }
-        });
-        filterApps();
+        }).start();
     }
 
     private void filterApps() {

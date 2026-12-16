@@ -40,6 +40,7 @@ public final class BokehBackgroundView extends View {
     private int mWidth, mHeight, mPanSlack;
     private int mTheme = THEME_SPECTRUM;
     private float mParallax = 0.5f;
+    private int mLastXOff = -1;
     private final Rect mSrc = new Rect();
     private final Rect mDst = new Rect();
 
@@ -50,6 +51,7 @@ public final class BokehBackgroundView extends View {
     public void setTheme(int theme) {
         if (mTheme != theme) {
             mTheme = theme;
+            mLastXOff = -1;
             if (mPanBmp != null) { mPanBmp.recycle(); mPanBmp = null; }
             invalidate();
         }
@@ -60,7 +62,16 @@ public final class BokehBackgroundView extends View {
     }
 
     public void setParallax(float scrollNorm) {
-        mParallax = Math.max(0f, Math.min(1f, scrollNorm));
+        float clamped = Math.max(0f, Math.min(1f, scrollNorm));
+        if (mPanBmp != null && !mPanBmp.isRecycled()) {
+            int nextOff = Math.round(clamped * mPanSlack);
+            mParallax = clamped;
+            if (nextOff != mLastXOff) {
+                invalidate();
+            }
+            return;
+        }
+        mParallax = clamped;
         invalidate();
     }
 
@@ -168,6 +179,7 @@ public final class BokehBackgroundView extends View {
 
         ensurePanBitmap(w, h);
         int xOff = Math.round(mParallax * mPanSlack);
+        mLastXOff = xOff;
         mSrc.set(xOff, 0, xOff + w, h);
         mDst.set(0, 0, w, h);
         canvas.drawBitmap(mPanBmp, mSrc, mDst, null);

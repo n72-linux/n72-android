@@ -34,10 +34,27 @@ public final class LeapOverviewView extends View {
     }
 
     public void show(Bitmap[] thumbs, int activePage) {
+        recycleThumbs();
         mThumbs = thumbs;
         mActivePage = activePage;
         setVisibility(View.VISIBLE);
         invalidate();
+    }
+
+    public void hideAndRelease() {
+        setVisibility(View.GONE);
+        recycleThumbs();
+    }
+
+    private void recycleThumbs() {
+        if (mThumbs == null) return;
+        for (int i = 0; i < mThumbs.length; i++) {
+            if (mThumbs[i] != null && !mThumbs[i].isRecycled()) {
+                mThumbs[i].recycle();
+            }
+            mThumbs[i] = null;
+        }
+        mThumbs = null;
     }
 
     @Override

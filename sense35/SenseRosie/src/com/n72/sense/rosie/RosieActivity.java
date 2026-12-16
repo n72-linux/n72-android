@@ -150,12 +150,12 @@ public final class RosieActivity extends Activity {
         mLeap = new LeapOverviewView(this, new LeapOverviewView.Callback() {
             @Override
             public void onLeapPagePicked(int pageIndex) {
-                mLeap.setVisibility(View.GONE);
+                mLeap.hideAndRelease();
                 mWorkspace.jumpToPageImmediate(pageIndex);
             }
             @Override
             public void onLeapDismissed() {
-                mLeap.setVisibility(View.GONE);
+                mLeap.hideAndRelease();
             }
         });
         mLeap.setVisibility(View.GONE);
@@ -211,7 +211,7 @@ public final class RosieActivity extends Activity {
             return;
         }
         if (mLeap.getVisibility() == View.VISIBLE) {
-            mLeap.setVisibility(View.GONE);
+            mLeap.hideAndRelease();
             return;
         }
         if (mWorkspace.getCurrentPage() == 2) {
@@ -228,7 +228,7 @@ public final class RosieActivity extends Activity {
         } else if (mCarousel.getVisibility() == View.VISIBLE) {
             mCarousel.hideAndRelease();
         } else if (mLeap.getVisibility() == View.VISIBLE) {
-            mLeap.setVisibility(View.GONE);
+            mLeap.hideAndRelease();
         } else if (mWorkspace.getCurrentPage() != 2) {
             mWorkspace.snapToPage(2);
         }
@@ -254,7 +254,7 @@ public final class RosieActivity extends Activity {
     }
 
     private void openDrawer() {
-        mDrawer.reloadApps();
+        mDrawer.ensureAppsLoaded();
         mDrawer.setVisibility(View.VISIBLE);
     }
 

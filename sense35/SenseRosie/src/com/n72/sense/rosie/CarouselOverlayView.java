@@ -49,11 +49,11 @@ public final class CarouselOverlayView extends GLSurfaceView implements GLSurfac
     public CarouselOverlayView(Context context, Callback cb) {
         super(context);
         mCallback = cb;
-        setEGLConfigChooser(8, 8, 8, 8, 16, 0);
-        getHolder().setFormat(PixelFormat.TRANSLUCENT);
+        setEGLConfigChooser(8, 8, 8, 0, 16, 0);
+        getHolder().setFormat(PixelFormat.RGBX_8888);
         setZOrderOnTop(true);
         setRenderer(this);
-        setRenderMode(RENDERMODE_CONTINUOUSLY);
+        setRenderMode(RENDERMODE_WHEN_DIRTY);
 
         float[] verts = {
             -0.55f, -0.82f, 0f,
@@ -77,6 +77,7 @@ public final class CarouselOverlayView extends GLSurfaceView implements GLSurfac
     }
 
     public void showWithPanels(Bitmap[] bitmaps, int currentPage, float initialVelDeg) {
+        recycleBitmaps(mPanelBitmaps);
         mPanelBitmaps = bitmaps;
         mTexturesDirty = true;
         mAngleDeg = currentPage * 72f;
@@ -85,12 +86,24 @@ public final class CarouselOverlayView extends GLSurfaceView implements GLSurfac
         mLastFrameNs = System.nanoTime();
         setVisibility(View.VISIBLE);
         onResume();
+        requestRender();
     }
 
     public void hideAndRelease() {
         setVisibility(View.GONE);
         onPause();
+        recycleBitmaps(mPanelBitmaps);
         mPanelBitmaps = null;
+    }
+
+    private static void recycleBitmaps(Bitmap[] bmps) {
+        if (bmps == null) return;
+        for (int i = 0; i < bmps.length; i++) {
+            if (bmps[i] != null && !bmps[i].isRecycled()) {
+                bmps[i].recycle();
+            }
+            bmps[i] = null;
+        }
     }
 
     @Override
@@ -110,6 +123,7 @@ public final class CarouselOverlayView extends GLSurfaceView implements GLSurfac
             float dx = event.getX() - mLastX;
             mLastX = event.getX();
             mAngleDeg -= (dx / Math.max(1f, getWidth())) * 110f;
+            requestRender();
             return true;
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             mDragging = false;
@@ -122,6 +136,7 @@ public final class CarouselOverlayView extends GLSurfaceView implements GLSurfac
             } else {
                 mVelDegPerSec = -(vx / Math.max(1f, getWidth())) * 150f;
                 mSettling = true;
+                requestRender();
             }
             return true;
         }
@@ -141,7 +156,7 @@ public final class CarouselOverlayView extends GLSurfaceView implements GLSurfac
 
     @Override
     public void onSurfaceCreated(GL10 gl, EGLConfig config) {
-        gl.glClearColor(0f, 0f, 0f, 0.42f);
+        gl.glClearColor(0.06f, 0.08f, 0.12f, 1.0f);
         gl.glEnable(GL10.GL_TEXTURE_2D);
         gl.glEnable(GL10.GL_DEPTH_TEST);
         gl.glEnable(GL10.GL_BLEND);
@@ -221,5 +236,8 @@ public final class CarouselOverlayView extends GLSurfaceView implements GLSurfac
 
         gl.glDisableClientState(GL10.GL_VERTEX_ARRAY);
         gl.glDisableClientState(GL10.GL_TEXTURE_COORD_ARRAY);
+        if (mDragging || mSettling) {
+            requestRender();
+        }
     }
 }

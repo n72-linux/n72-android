@@ -43,6 +43,10 @@ public final class FlipClockWeatherView extends View {
     private final Paint mTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF mRect = new RectF();
     private final Handler mHandler = new Handler();
+    private final Calendar mCal = Calendar.getInstance();
+    private final SimpleDateFormat mDateFmt = new SimpleDateFormat("EEE, MMM d", Locale.US);
+    private int mLastDayOfYear = -1;
+    private int mLastYear = -1;
 
     private String mPrevHour = "", mPrevMin = "";
     private String mCurHour = "12", mCurMin = "00", mAmPm = "PM";
@@ -123,7 +127,23 @@ public final class FlipClockWeatherView extends View {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        mHandler.postDelayed(mTick, 1000L);
+        mHandler.removeCallbacks(mTick);
+        if (getVisibility() == View.VISIBLE) {
+            updateClockState(false);
+            mHandler.postDelayed(mTick, 1000L);
+        }
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        mHandler.removeCallbacks(mTick);
+        if (visibility == View.VISIBLE) {
+            updateClockState(false);
+            mHandler.postDelayed(mTick, 1000L);
+        } else {
+            mHandler.removeCallbacks(mAnimStep);
+        }
     }
 
     @Override
@@ -154,15 +174,25 @@ public final class FlipClockWeatherView extends View {
     }
 
     private void updateClockState(boolean immediate) {
-        Calendar cal = Calendar.getInstance();
+        mCal.setTimeInMillis(System.currentTimeMillis());
         boolean is24 = DateFormat.is24HourFormat(getContext());
-        int hour = is24 ? cal.get(Calendar.HOUR_OF_DAY) : cal.get(Calendar.HOUR);
+        int hour = is24 ? mCal.get(Calendar.HOUR_OF_DAY) : mCal.get(Calendar.HOUR);
         if (!is24 && hour == 0) hour = 12;
+        int min = mCal.get(Calendar.MINUTE);
         String newH = String.valueOf(hour);
-        String newM = String.format(Locale.US, "%02d", cal.get(Calendar.MINUTE));
-        String newAmPm = is24 ? "" : (cal.get(Calendar.AM_PM) == Calendar.AM ? "AM" : "PM");
-        String newDate = new SimpleDateFormat("EEE, MMM d", Locale.US).format(cal.getTime());
+        String newM = (min < 10 ? "0" : "") + min;
+        String newAmPm = is24 ? "" : (mCal.get(Calendar.AM_PM) == Calendar.AM ? "AM" : "PM");
+        int dayOfYear = mCal.get(Calendar.DAY_OF_YEAR);
+        int year = mCal.get(Calendar.YEAR);
+        String newDate = mDateStr;
+        if (immediate || dayOfYear != mLastDayOfYear || year != mLastYear) {
+            mLastDayOfYear = dayOfYear;
+            mLastYear = year;
+            newDate = mDateFmt.format(mCal.getTime());
+        }
 
+        boolean changed = !newH.equals(mCurHour) || !newM.equals(mCurMin)
+            || !newAmPm.equals(mAmPm) || !newDate.equals(mDateStr);
         boolean animate = false;
         if (!immediate && !newH.equals(mCurHour)) {
             mPrevHour = mCurHour;
@@ -186,6 +216,8 @@ public final class FlipClockWeatherView extends View {
         } else if (immediate) {
             mPrevHour = mCurHour;
             mPrevMin = mCurMin;
+            invalidate();
+        } else if (changed) {
             invalidate();
         }
     }
