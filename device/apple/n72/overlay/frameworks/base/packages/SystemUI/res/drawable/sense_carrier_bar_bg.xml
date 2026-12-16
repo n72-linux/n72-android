@@ -1,30 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Clean-room Sense 3.5 two-step brushed chrome carrier & Clear button strip -->
+<!-- Clean-room Sense 3.5 expanded-shade title header (measured status_bar_header_background, 320x57):
+     1px black border, 1px #B0ACB0 specular rim, upper gloss #808484 -> #585858 (~27px),
+     hard step to lower charcoal #282828 -> #000000, 1px black base. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#ff080a0c" />
+            <solid android:color="#ff000000" />
         </shape>
     </item>
     <item android:top="1px" android:bottom="1px">
         <shape android:shape="rectangle">
             <gradient
-                android:startColor="#ff2c3138"
-                android:endColor="#ff16191e"
+                android:startColor="#ff282828"
+                android:centerColor="#ff141414"
+                android:endColor="#ff000000"
                 android:angle="270" />
         </shape>
     </item>
-    <item android:top="1px" android:bottom="18dp">
+    <item android:top="1px" android:bottom="28dp">
         <shape android:shape="rectangle">
             <gradient
-                android:startColor="#ff686e78"
-                android:endColor="#ff3f444c"
+                android:startColor="#ff808484"
+                android:centerColor="#ff6c6e70"
+                android:endColor="#ff585858"
                 android:angle="270" />
         </shape>
     </item>
-    <item android:top="1px" android:bottom="35dp">
+    <item android:top="1px" android:bottom="55dp">
         <shape android:shape="rectangle">
-            <solid android:color="#30ffffff" />
+            <solid android:color="#ffb0acb0" />
         </shape>
     </item>
 </layer-list>

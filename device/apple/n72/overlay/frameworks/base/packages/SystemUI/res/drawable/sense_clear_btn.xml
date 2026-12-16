@@ -1,33 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Clean-room Sense 3.5 small header button (measured btn_default_small_*):
+     rest = charcoal #414346 -> #0A0B0C with #171719 inner border and #64676B outer rim;
+     pressed = two-step HTC lime #B9EF39 -> #A7D346 | #8FC419 -> #649016. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_pressed="true">
-        <shape android:shape="rectangle">
-            <corners android:radius="4dp" />
-            <gradient
-                android:startColor="#ff9ce626"
-                android:endColor="#ff5d9408"
-                android:angle="270" />
-            <stroke android:width="1px" android:color="#ffd0f7a7" />
-            <padding android:left="10dp" android:top="4dp" android:right="10dp" android:bottom="4dp" />
-        </shape>
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <corners android:radius="5dp" />
+                    <solid android:color="#ff64676b" />
+                </shape>
+            </item>
+            <item android:left="1px" android:top="1px" android:right="1px" android:bottom="1px">
+                <shape android:shape="rectangle">
+                    <corners android:radius="4dp" />
+                    <gradient
+                        android:startColor="#ffb9ef39"
+                        android:centerColor="#ff8fc419"
+                        android:endColor="#ff649016"
+                        android:angle="270" />
+                    <stroke android:width="1px" android:color="#ff171719" />
+                    <padding android:left="10dp" android:top="5dp" android:right="10dp" android:bottom="5dp" />
+                </shape>
+            </item>
+        </layer-list>
     </item>
     <item android:state_enabled="false">
         <shape android:shape="rectangle">
-            <corners android:radius="4dp" />
-            <solid android:color="#5522262c" />
-            <stroke android:width="1px" android:color="#44ffffff" />
-            <padding android:left="10dp" android:top="4dp" android:right="10dp" android:bottom="4dp" />
+            <corners android:radius="5dp" />
+            <solid android:color="#66222324" />
+            <stroke android:width="1px" android:color="#5564676b" />
+            <padding android:left="10dp" android:top="5dp" android:right="10dp" android:bottom="5dp" />
         </shape>
     </item>
     <item>
-        <shape android:shape="rectangle">
-            <corners android:radius="4dp" />
-            <gradient
-                android:startColor="#ff5e646e"
-                android:endColor="#ff22262c"
-                android:angle="270" />
-            <stroke android:width="1px" android:color="#88a8b0bc" />
-            <padding android:left="10dp" android:top="4dp" android:right="10dp" android:bottom="4dp" />
-        </shape>
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <corners android:radius="5dp" />
+                    <solid android:color="#ff64676b" />
+                </shape>
+            </item>
+            <item android:left="1px" android:top="1px" android:right="1px" android:bottom="1px">
+                <shape android:shape="rectangle">
+                    <corners android:radius="4dp" />
+                    <gradient
+                        android:startColor="#ff414346"
+                        android:centerColor="#ff222324"
+                        android:endColor="#ff0a0b0c"
+                        android:angle="270" />
+                    <stroke android:width="1px" android:color="#ff171719" />
+                    <padding android:left="10dp" android:top="5dp" android:right="10dp" android:bottom="5dp" />
+                </shape>
+            </item>
+        </layer-list>
     </item>
 </selector>

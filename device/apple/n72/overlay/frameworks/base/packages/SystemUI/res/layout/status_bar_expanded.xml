@@ -21,10 +21,10 @@
         <LinearLayout android:id="@+id/carrier_label_layout"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="36dp"
+            android:minHeight="57dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:paddingRight="4dp"
+            android:paddingRight="3dp"
             android:background="@drawable/sense_carrier_bar_bg">
             <com.android.systemui.statusbar.CarrierLabel
                 android:layout_width="0dp"
@@ -34,11 +34,10 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:layout_marginTop="1dp"
-                android:layout_marginLeft="6dp"
                 android:layout_gravity="center_vertical"
-                android:paddingBottom="1dp"
-                android:paddingLeft="4dp"
+                android:paddingLeft="10dp"
+                android:singleLine="true"
+                android:ellipsize="end"
                 android:text="@string/sense_device_label"
                 android:textAppearance="@style/TextAppearance.StatusBar.CarrierLabel"
                 android:textColor="@color/carrier_label_text_color" />
@@ -46,12 +45,10 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_vertical"
-                android:layout_marginTop="3dp"
-                android:layout_marginBottom="2dp"
                 android:text="@string/status_bar_clear_all_button"
                 style="@style/StatusBar.ClearButton"
-                android:paddingLeft="14dp"
-                android:paddingRight="14dp" />
+                android:paddingLeft="10dp"
+                android:paddingRight="10dp" />
         </LinearLayout>
     </LinearLayout>
 
@@ -73,7 +70,7 @@
 
                 <TextView android:id="@+id/noNotificationsTitle"
                     android:layout_width="match_parent"
-                    android:layout_height="24dp"
+                    android:layout_height="22dp"
                     android:gravity="center_vertical"
                     android:background="@drawable/sense_shade_section_bg"
                     android:paddingLeft="9dp"
@@ -82,7 +79,7 @@
 
                 <TextView android:id="@+id/ongoingTitle"
                     android:layout_width="match_parent"
-                    android:layout_height="24dp"
+                    android:layout_height="22dp"
                     android:gravity="center_vertical"
                     android:background="@drawable/sense_shade_section_bg"
                     android:paddingLeft="9dp"
@@ -95,7 +92,7 @@
 
                 <TextView android:id="@+id/latestTitle"
                     android:layout_width="match_parent"
-                    android:layout_height="24dp"
+                    android:layout_height="22dp"
                     android:gravity="center_vertical"
                     android:background="@drawable/sense_shade_section_bg"
                     android:paddingLeft="9dp"

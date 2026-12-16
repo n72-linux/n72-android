@@ -13,7 +13,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:background="@drawable/shade_bgcolor" />
+        android:background="@drawable/sense_shade_bg" />
 
     <com.android.systemui.statusbar.CloseDragHandle android:id="@+id/close"
         android:layout_width="match_parent"
@@ -21,7 +21,7 @@
         android:orientation="vertical">
         <ImageView
             android:layout_width="match_parent"
-            android:layout_height="26dp"
+            android:layout_height="30dp"
             android:layout_gravity="bottom"
             android:scaleType="fitXY"
             android:background="@drawable/sense_shade_close_bar" />
