@@ -69,7 +69,12 @@ public final class FlipClockWeatherView extends View {
     private Bitmap mClockFaceBmp;
     private Canvas mClockFaceCanvas;
     private int mClockFaceW = 0, mClockFaceH = 0;
-    private String mClockFaceKey = null;
+    private long mClockFaceHash = 0L;
+    private boolean mClockFaceValid = false;
+
+    private static int hc(String s) {
+        return s == null ? 0 : s.hashCode();
+    }
 
     private final Runnable mTick = new Runnable() {
         @Override public void run() {
@@ -299,8 +304,18 @@ public final class FlipClockWeatherView extends View {
 
         float d = getResources().getDisplayMetrics().density;
         boolean resting = (mFlipHourProg >= 0.99f && mFlipMinProg >= 0.99f);
-        String key = resting ? (mCurHour + ":" + mCurMin + ":" + mAmPm + ":" + mDateStr
-            + ":" + mCondKind + ":" + mCity + ":" + mCondition + ":" + mTemp + ":" + mHigh + ":" + mLow) : null;
+        // Allocation-free face key (String.hashCode is cached per instance)
+        long key = 17L;
+        key = key * 31 + hc(mCurHour);
+        key = key * 31 + hc(mCurMin);
+        key = key * 31 + hc(mAmPm);
+        key = key * 31 + hc(mDateStr);
+        key = key * 31 + mCondKind;
+        key = key * 31 + hc(mCity);
+        key = key * 31 + hc(mCondition);
+        key = key * 31 + hc(mTemp);
+        key = key * 31 + hc(mHigh);
+        key = key * 31 + hc(mLow);
 
         if (mClockFaceBmp == null || mClockFaceBmp.isRecycled() || mClockFaceW != w || mClockFaceH != h) {
             if (mClockFaceBmp != null) mClockFaceBmp.recycle();
@@ -308,13 +323,14 @@ public final class FlipClockWeatherView extends View {
             mClockFaceCanvas = new Canvas(mClockFaceBmp);
             mClockFaceW = w;
             mClockFaceH = h;
-            mClockFaceKey = null;
+            mClockFaceValid = false;
         }
 
-        if (!resting || mClockFaceKey == null || !mClockFaceKey.equals(key)) {
+        if (!resting || !mClockFaceValid || mClockFaceHash != key) {
             mClockFaceBmp.eraseColor(0);
             renderClockFace(mClockFaceCanvas, w, h, d);
-            mClockFaceKey = key;
+            mClockFaceHash = key;
+            mClockFaceValid = resting;
         }
 
         mPaint.setShader(null);
@@ -432,12 +448,12 @@ public final class FlipClockWeatherView extends View {
         canvas.drawRoundRect(mRect, r, r, mPaint);
         mPaint.setStyle(Paint.Style.FILL);
 
-        // Signature tall medium-weight HTC Sense digits (sculpted with subtle stroke)
-        float fontSz = h * 0.81f;
-        mTextPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
+        // Stock flip_0..9 glyphs (48x83 in a ~114px card): heavy, slightly condensed grotesque
+        float fontSz = h * 0.80f;
+        mTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
         mTextPaint.setStyle(Paint.Style.FILL_AND_STROKE);
-        mTextPaint.setStrokeWidth(1.4f * d);
-        mTextPaint.setTextScaleX(0.86f);
+        mTextPaint.setStrokeWidth(0.5f * d);
+        mTextPaint.setTextScaleX(0.88f);
         mTextPaint.setTextSize(fontSz);
         mTextPaint.setTextAlign(Paint.Align.CENTER);
         Paint.FontMetrics fm = mTextPaint.getFontMetrics();
