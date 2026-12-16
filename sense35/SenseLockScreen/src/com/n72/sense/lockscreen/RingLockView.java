@@ -21,11 +21,21 @@ import java.util.Calendar;
 import java.util.Locale;
 
 /**
- * HTC Sense 3.5 Drag-Ring Lockscreen matched to Pico HVGA RE (`HtcLockScreen.apk`):
- * - Two-tone curved bottom navbar tray (`lockscreen_navbar`: 320x56dp)
- * - Conical SweepGradient brushed-chrome ring (`lockscreen_ring`: 160x161dp visual)
- * - 110dp upward unlock gap, 52dp shortcut drop radius, RingMoveRate ring attraction,
- *   and HTC Sense green (#FF7FB118) armed glow + expanding ripple waves.
+ * Clean-room HTC Sense 3.5 drag-ring lockscreen, laid out from the stock Pico
+ * HtcLockScreen mdpi metrics (time_status.xml, lockscreen_shortcut1..4.xml,
+ * unlock_ring_area.xml, values-mdpi-v4/dimens.xml):
+ * - time_status: 14sp carrier line (marginTop 35px), 48sp white time (marginTop -17px),
+ *   20sp AM/PM, 14sp date (marginTop -11px), all centred with a 1px black shadow.
+ * - 4 shortcuts (60x74 items at x = 11/91/170/250, arc y = 341/334/334/341): 46px app
+ *   icon (same artwork as Home) in a 54x56 panel that only shows while touched,
+ *   14sp label below (marginTop -4px). Lifted 10px so labels clear the ring.
+ * - lockscreen_navbar tray at y=424: dark rim arc, #B0B0B0 lip, #8D8D8D->#676767 glass
+ *   band, hard step to #1F1F1F->#101010 base (all ~70% alpha), measured per column.
+ * - Brushed SweepGradient ring resting on the tray; unlock when lifted 110px
+ *   (lockscreen_unlock_up_gap) or when a shortcut is dropped within 52px
+ *   (lockscreen_unlockring_radius); HTC green armed state.
+ * All artwork is cached; onDraw only blits bitmaps (allocation-free). The clock is
+ * re-rendered from the 1s tick only when the minute changes.
  */
 public final class RingLockView extends View {
     public interface Callback {
@@ -33,7 +43,18 @@ public final class RingLockView extends View {
     }
 
     private static final String[] SHORTCUT_LABELS = { "Music", "Photos", "Browser", "Settings" };
-    private static final int[] SHORTCUT_COLORS = { 0xFF7FB118, 0xFFF2B638, 0xFF42B8F0, 0xFF7B8592 };
+    private static final int[] SHORTCUT_ICONS = {
+        SenseIcons.ICON_MUSIC, SenseIcons.ICON_PHOTOS, SenseIcons.ICON_BROWSER, SenseIcons.ICON_SETTINGS
+    };
+    // Stock item origins (screen px, 480-tall keyguard) and the 10px lift
+    private static final float[] ITEM_X = { 11f, 91f, 170f, 250f };
+    private static final float[] ITEM_Y = { 341f, 334f, 334f, 341f };
+    private static final float ITEM_LIFT = 10f;
+    private static final float ITEM_W = 60f;
+    private static final float ITEM_H = 74f;
+    private static final float TRAY_TOP = 424f;
+    private static final float RING_OUTER = 66f;
+    private static final float RING_BAND = 20f;
 
     private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint mTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -43,28 +64,36 @@ public final class RingLockView extends View {
 
     private float mRingX, mRingY;
     private float mRestRingX, mRestRingY;
-    private final float[] mSlotX = new float[4];
-    private final float[] mSlotY = new float[4];
+    private final float[] mItemLeft = new float[4];
+    private final float[] mItemTop = new float[4];
+    private float mOffY; // stock screen y -> view y
 
     private int mDragMode = 0; // 0=none, 1=ring, 2=shortcut
     private int mDragShortcut = -1;
-    private float mDragSX, mDragSY;
+    private float mDragDX, mDragDY; // touch offset inside dragged item
+    private float mDragX, mDragY;
     private boolean mTargetArmed = false;
 
     private Bitmap mBgBitmap;
     private Bitmap mRingRestBmp;
     private Bitmap mRingArmedBmp;
-    private int mBgW = 0, mBgH = 0, mRingBmpPx = 0;
+    private Bitmap mPanelBmp;
+    private final Bitmap[] mItemBmps = new Bitmap[4];
+    private int mBgW = 0, mBgH = 0;
 
-    private Bitmap mTopClockBmp;
-    private int mTopClockW = 0;
-    private String mTopClockKey = null;
-    private final Bitmap[] mOrbBmps = new Bitmap[4];
-    private float mOrbDensity = 0f;
+    private Bitmap mTimeBmp;
+    private int mTimeW = 0;
+    private String mTimeKey = "";
+    private final StringBuilder mKeyBuf = new StringBuilder(48);
+    private final Calendar mCal = Calendar.getInstance();
+    private final SimpleDateFormat mDateFmt = new SimpleDateFormat("EEEE, MMMM d", Locale.getDefault());
 
     private final Runnable mClockTick = new Runnable() {
         @Override public void run() {
-            invalidate();
+            if (refreshTimeKey()) {
+                renderTimeBitmap();
+                invalidate();
+            }
             mHandler.postDelayed(this, 1000L);
         }
     };
@@ -111,45 +140,54 @@ public final class RingLockView extends View {
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         float d = getResources().getDisplayMetrics().density;
-        // Ring rests near bottom tray lip (lockscreen_navbar=56dp -> h - 56dp, ring center ~ h - 32dp)
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        // Stock coordinates are for a full 480px keyguard; we sit under the status bar.
+        mOffY = Math.max(0, screenH - h);
+
+        float sx = w / (320f * d);
         mRestRingX = w * 0.5f;
-        mRestRingY = h - 32f * d;
+        mRestRingY = h - 20f * d;
         mRingX = mRestRingX;
         mRingY = mRestRingY;
-
-        // 4 curved arc shortcuts cleanly clear of "Drag ring up to unlock" hint
-        float[] xs = { w * 0.14f, w * 0.375f, w * 0.625f, w * 0.86f };
-        float[] ys = { h - 150f * d, h - 176f * d, h - 176f * d, h - 150f * d };
         for (int i = 0; i < 4; i++) {
-            mSlotX[i] = xs[i];
-            mSlotY[i] = ys[i];
+            mItemLeft[i] = ITEM_X[i] * d * sx;
+            mItemTop[i] = (ITEM_Y[i] - ITEM_LIFT) * d - mOffY;
         }
+        refreshTimeKey();
+        renderTimeBitmap();
     }
+
+    // ---------------------------------------------------------------- touch
 
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
         float d = getResources().getDisplayMetrics().density;
         float x = ev.getX();
         float y = ev.getY();
-        int action = ev.getActionMasked();
+        int action = ev.getAction() & MotionEvent.ACTION_MASK;
 
         if (action == MotionEvent.ACTION_DOWN) {
             mHandler.removeCallbacks(mSpringStep);
-            if (dist(x, y, mRestRingX, mRestRingY) <= 68f * d) {
+            mTargetArmed = false;
+            if (dist(x, y, mRestRingX, mRestRingY) <= (RING_OUTER + 15f) * d) {
+                // lockscreen_enlarge_ring_touch_area = 15px
                 mDragMode = 1;
-                mTargetArmed = false;
-                mRingX = x;
-                mRingY = y;
+                mRingX = mRestRingX;
+                mRingY = mRestRingY;
+                mDragDY = y - mRestRingY;
+                mDragDX = x - mRestRingX;
                 invalidate();
                 return true;
             }
             for (int i = 0; i < 4; i++) {
-                if (dist(x, y, mSlotX[i], mSlotY[i]) <= 34f * d) {
+                if (x >= mItemLeft[i] && x <= mItemLeft[i] + ITEM_W * d
+                        && y >= mItemTop[i] && y <= mItemTop[i] + ITEM_H * d) {
                     mDragMode = 2;
                     mDragShortcut = i;
-                    mDragSX = x;
-                    mDragSY = y;
-                    mTargetArmed = false;
+                    mDragDX = x - mItemLeft[i];
+                    mDragDY = y - mItemTop[i];
+                    mDragX = mItemLeft[i];
+                    mDragY = mItemTop[i];
                     invalidate();
                     return true;
                 }
@@ -157,31 +195,31 @@ public final class RingLockView extends View {
             return true;
         } else if (action == MotionEvent.ACTION_MOVE) {
             if (mDragMode == 1) {
-                mRingX = x;
-                mRingY = Math.min(mRestRingY + 10f * d, y);
-                // Match HtcLockScreen RE lockscreen_unlock_up_gap = 110px
-                mTargetArmed = (mRestRingY - mRingY) >= 100f * d;
+                mRingX = x - mDragDX;
+                mRingY = Math.min(mRestRingY, y - mDragDY);
+                mTargetArmed = (mRestRingY - mRingY) >= 110f * d;
                 invalidate();
             } else if (mDragMode == 2) {
-                mDragSX = x;
-                mDragSY = y;
-                // Subtle RingMoveRate attraction toward dragged shortcut
-                float pull = Math.max(0f, Math.min(1f, (y - mSlotY[mDragShortcut]) / Math.max(1f, (mRestRingY - mSlotY[mDragShortcut]))));
-                mRingX = mRestRingX + (x - mRestRingX) * (0.28f * pull);
-                mRingY = mRestRingY - 18f * d * pull;
-                // Match HtcLockScreen RE lockscreen_unlockring_radius = 52px
-                mTargetArmed = dist(x, y, mRestRingX, mRestRingY) < 58f * d;
+                mDragX = x - mDragDX;
+                mDragY = y - mDragDY;
+                float iconCx = mDragX + ITEM_W * 0.5f * d;
+                float iconCy = mDragY + 28f * d;
+                // RingMoveRate: ring leans toward an approaching shortcut
+                float near = dist(iconCx, iconCy, mRestRingX, mRestRingY);
+                float pull = Math.max(0f, Math.min(1f, 1f - (near - 52f * d) / (120f * d)));
+                mRingX = mRestRingX + (iconCx - mRestRingX) * 0.18f * pull;
+                mRingY = mRestRingY + (iconCy - mRestRingY) * 0.18f * pull;
+                mTargetArmed = near < 52f * d;
                 invalidate();
             }
             return true;
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-            boolean armed = mTargetArmed;
+            boolean armed = mTargetArmed && action == MotionEvent.ACTION_UP;
             int mode = mDragMode;
             int sc = mDragShortcut;
             mDragMode = 0;
             mDragShortcut = -1;
             mTargetArmed = false;
-
             if (armed && mCallback != null) {
                 mCallback.onUnlock(mode == 2 ? sc : -1);
                 return true;
@@ -197,21 +235,68 @@ public final class RingLockView extends View {
         return (float) Math.sqrt(dx * dx + dy * dy);
     }
 
-    private void ensureBackdrop(int w, int h, float d) {
+    // ---------------------------------------------------------------- draw
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        int w = getWidth();
+        int h = getHeight();
+        if (w <= 0 || h <= 0) return;
+        float d = getResources().getDisplayMetrics().density;
+        ensureArtwork(w, h, d);
+
+        mPaint.setShader(null);
+        mPaint.setStyle(Paint.Style.FILL);
+        mPaint.setColor(0xFFFFFFFF);
+        canvas.drawBitmap(mBgBitmap, 0f, 0f, mPaint);
+        if (mTimeBmp != null) canvas.drawBitmap(mTimeBmp, 0f, 0f, mPaint);
+
+        // Resting shortcuts (the dragged one is drawn last, above the ring)
+        for (int i = 0; i < 4; i++) {
+            if (mDragMode == 2 && mDragShortcut == i) continue;
+            canvas.drawBitmap(mItemBmps[i], mItemLeft[i], mItemTop[i], mPaint);
+        }
+
+        Bitmap ringBmp = mTargetArmed ? mRingArmedBmp : mRingRestBmp;
+        canvas.drawBitmap(ringBmp, mRingX - ringBmp.getWidth() * 0.5f,
+                mRingY - ringBmp.getHeight() * 0.5f, mPaint);
+
+        if (mDragMode == 2 && mDragShortcut >= 0) {
+            // lockscreen_shortcuts_panel (54x56) shows behind the icon while dragged
+            float pl = mDragX + (ITEM_W - 54f) * 0.5f * d;
+            canvas.drawBitmap(mPanelBmp, pl, mDragY, mPaint);
+            canvas.drawBitmap(mItemBmps[mDragShortcut], mDragX, mDragY, mPaint);
+        }
+    }
+
+    private void ensureArtwork(int w, int h, float d) {
         if (mBgBitmap != null && !mBgBitmap.isRecycled() && mBgW == w && mBgH == h) return;
         if (mBgBitmap != null) mBgBitmap.recycle();
         mBgW = w;
         mBgH = h;
-        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
-        Canvas c = new Canvas(bmp);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        mBgBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
+        renderBackdrop(new Canvas(mBgBitmap), w, h, d);
 
-        p.setColor(0xFFFFFFFF);
+        if (mRingRestBmp != null) mRingRestBmp.recycle();
+        if (mRingArmedBmp != null) mRingArmedBmp.recycle();
+        mRingRestBmp = renderRing(d, false);
+        mRingArmedBmp = renderRing(d, true);
+
+        if (mPanelBmp != null) mPanelBmp.recycle();
+        mPanelBmp = renderPanel(d);
+
+        for (int i = 0; i < 4; i++) {
+            if (mItemBmps[i] != null) mItemBmps[i].recycle();
+            mItemBmps[i] = renderItem(i, d);
+        }
+    }
+
+    private void renderBackdrop(Canvas c, int w, int h, float d) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setShader(new LinearGradient(0, 0, w, h * 0.78f,
             new int[] { 0xFF061E98, 0xFF0E42D8, 0xFF148C78, 0xFFE68C14, 0xFFD45210 },
             new float[] { 0f, 0.34f, 0.56f, 0.82f, 1f }, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, p);
-
         p.setShader(new RadialGradient(w * 0.14f, h * 0.80f, w * 0.58f,
             0xA0082498, 0x00082498, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, p);
@@ -236,375 +321,255 @@ public final class RingLockView extends View {
         for (int i = 0; i < discs.length; i++) {
             float[] db = discs[i];
             int col = (int) db[3];
-            p.setColor(0xFFFFFFFF);
             p.setShader(new RadialGradient(db[0] * w, db[1] * h, db[2] * minDim,
                 new int[] { col, col, col & 0x00FFFFFF },
                 new float[] { 0f, 0.72f, 1f }, Shader.TileMode.CLAMP));
             c.drawCircle(db[0] * w, db[1] * h, db[2] * minDim, p);
         }
-        float[][] rings = {
-            { 0.20f, 0.26f, 0.15f, 0x3688CCFF },
-            { 0.70f, 0.32f, 0.16f, 0x36FFC460 },
-            { 0.36f, 0.62f, 0.14f, 0x3280F098 },
-        };
-        for (int i = 0; i < rings.length; i++) {
-            float[] rb = rings[i];
-            int col = (int) rb[3];
-            int faint = (col & 0x00FFFFFF) | 0x10000000;
-            p.setShader(new RadialGradient(rb[0] * w, rb[1] * h, rb[2] * minDim,
-                new int[] { faint, faint, col, col & 0x00FFFFFF },
-                new float[] { 0f, 0.80f, 0.93f, 1f }, Shader.TileMode.CLAMP));
-            c.drawCircle(rb[0] * w, rb[1] * h, rb[2] * minDim, p);
-        }
         p.setShader(null);
 
-        // Two-tone curved bottom navbar matching lockscreen_navbar.png (320x56dp)
-        float navTop = h - 56f * d;
-        Path arch = new Path();
-        arch.moveTo(0, navTop + 14f * d);
-        arch.quadTo(w * 0.5f, navTop - 16f * d, w, navTop + 14f * d);
-        arch.lineTo(w, h);
-        arch.lineTo(0, h);
-        arch.close();
+        // lockscreen_navbar (320x56 at y=424): arcs sampled at x=0/80/160
+        float top = TRAY_TOP * d - mOffY;
+        Path rim = trayArc(w, top, 0f * d, 16f * d, h);
+        Path glass = trayArc(w, top, 5f * d, 23f * d, h);
+        Path base = trayArc(w, top, 32f * d, 44f * d, h);
 
-        Path lower = new Path();
-        lower.moveTo(0, navTop + 32f * d);
-        lower.quadTo(w * 0.5f, navTop + 8f * d, w, navTop + 32f * d);
-        lower.lineTo(w, h);
-        lower.lineTo(0, h);
-        lower.close();
-
-        p.setColor(0xFFFFFFFF);
-        p.setShader(new LinearGradient(0, navTop, 0, navTop + 36f * d,
-            0xB38D8D8D, 0xB35A5A5A, Shader.TileMode.CLAMP));
-        c.drawPath(arch, p);
-        p.setColor(0xFFFFFFFF);
-        p.setShader(new LinearGradient(0, navTop + 24f * d, 0, h,
-            0xC81F1F1F, 0xD8101010, Shader.TileMode.CLAMP));
-        c.drawPath(lower, p);
-        p.setShader(null);
-
-        Path rim = new Path();
-        rim.moveTo(0, navTop + 14f * d);
-        rim.quadTo(w * 0.5f, navTop - 16f * d, w, navTop + 14f * d);
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(Math.max(1.5f, 1.5f * d));
-        p.setColor(0x99F0F4F8);
+        p.setShader(new LinearGradient(0, top, 0, top + 23f * d,
+            0x5C1A1A1A, 0x54151515, Shader.TileMode.CLAMP));
         c.drawPath(rim, p);
+        p.setShader(new LinearGradient(0, top + 5f * d, 0, top + 44f * d,
+            0xB38D8D8D, 0xB3555555, Shader.TileMode.CLAMP));
+        c.drawPath(glass, p);
+        p.setShader(new LinearGradient(0, top + 32f * d, 0, h,
+            0xB31F1F1F, 0xAB101010, Shader.TileMode.CLAMP));
+        c.drawPath(base, p);
+        p.setShader(null);
 
-        mBgBitmap = bmp;
+        // 1px #B0B0B0 lip along the glass edge
+        Path lip = new Path();
+        int steps = 32;
+        for (int i = 0; i <= steps; i++) {
+            float x = w * i / (float) steps;
+            float t = (x - w * 0.5f) / (w * 0.5f);
+            float y = top + 5.5f * d + 18f * d * t * t;
+            if (i == 0) lip.moveTo(x, y);
+            else lip.lineTo(x, y);
+        }
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(1f, d));
+        p.setColor(0xB3B0B0B0);
+        c.drawPath(lip, p);
+        p.setStyle(Paint.Style.FILL);
     }
 
-    private Bitmap ensureRingBitmap(float d, boolean armed) {
-        // Match lockscreen_ring.png: ~148dp outer visual bezel (~160px asset w/ glow margin)
-        int px = Math.round(176f * d);
-        if (armed && mRingArmedBmp != null && !mRingArmedBmp.isRecycled() && mRingBmpPx == px) return mRingArmedBmp;
-        if (!armed && mRingRestBmp != null && !mRingRestBmp.isRecycled() && mRingBmpPx == px) return mRingRestBmp;
+    /** Area under a parabola dipping from topOff (centre) to edgeOff (sides). */
+    private static Path trayArc(int w, float top, float centreOff, float edgeOff, int h) {
+        Path p = new Path();
+        int steps = 32;
+        for (int i = 0; i <= steps; i++) {
+            float x = w * i / (float) steps;
+            float t = (x - w * 0.5f) / (w * 0.5f);
+            float y = top + centreOff + (edgeOff - centreOff) * t * t;
+            if (i == 0) p.moveTo(x, y);
+            else p.lineTo(x, y);
+        }
+        p.lineTo(w, h);
+        p.lineTo(0, h);
+        p.close();
+        return p;
+    }
 
+    private Bitmap renderRing(float d, boolean armed) {
+        float outerR = RING_OUTER * d;
+        float band = RING_BAND * d;
+        float glow = armed ? 18f * d : 3f * d;
+        int px = Math.round((outerR + glow) * 2f) + 2;
         Bitmap bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         float cx = px * 0.5f, cy = px * 0.5f;
-        float outerR = 64f * d;
-        float strokeW = 14f * d;
-        float midR = outerR - strokeW * 0.5f;
+        float innerR = outerR - band;
 
         if (armed) {
-            p.setColor(0xFFFFFFFF);
-            p.setShader(new RadialGradient(cx, cy, outerR + 20f * d,
-                0xB07FB118, 0x007FB118, Shader.TileMode.CLAMP));
-            c.drawCircle(cx, cy, outerR + 20f * d, p);
+            p.setShader(new RadialGradient(cx, cy, outerR + glow,
+                new int[] { 0x007FB118, 0x907FB118, 0x007FB118 },
+                new float[] { 0f, (outerR - 2f * d) / (outerR + glow), 1f }, Shader.TileMode.CLAMP));
+            c.drawCircle(cx, cy, outerR + glow, p);
             p.setShader(null);
         }
+        // soft contact shadow
+        p.setColor(0x50000000);
+        c.drawCircle(cx, cy + 1.5f * d, outerR + 1f * d, p);
 
-        // Translucent dark well inside ring
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(0x40000000);
-        c.drawCircle(cx, cy, outerR - strokeW, p);
+        // translucent glass well
+        p.setColor(armed ? 0x40274006 : 0x30000000);
+        c.drawCircle(cx, cy, innerR, p);
 
-        // Conical brushed-chrome SweepGradient bezel matching lockscreen_ring.png reflections
+        // conical brushed bezel: bright crown, dark flanks, second highlight at ~4 o'clock
         p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(strokeW);
-        p.setColor(0xFFFFFFFF);
+        p.setStrokeWidth(band);
         int[] cols = armed
-            ? new int[] { 0xFFD0F7A7, 0xFF7FB118, 0xFF426804, 0xFFC2F068, 0xFF7FB118, 0xFF3E6402, 0xFFD0F7A7 }
-            : new int[] { 0xFFF4F6F8, 0xFFA0A8B2, 0xFF424850, 0xFFEAEFF4, 0xFF9098A2, 0xFF383E46, 0xFFF4F6F8 };
-        p.setShader(new SweepGradient(cx, cy, cols, new float[] { 0f, 0.16f, 0.34f, 0.52f, 0.68f, 0.85f, 1f }));
-        c.drawCircle(cx, cy, midR, p);
+            ? new int[] { 0xFF9CD43A, 0xFF4E7C08, 0xFFB8EC60, 0xFFE6FFC0, 0xFFB8EC60, 0xFF4E7C08, 0xFF9CD43A }
+            : new int[] { 0xFFB4B8BE, 0xFF5A5F66, 0xFFC8CCD2, 0xFFFAFBFC, 0xFFC8CCD2, 0xFF5A5F66, 0xFFB4B8BE };
+        // SweepGradient starts at 3 o'clock; 0.75 == 12 o'clock (crown highlight)
+        p.setShader(new SweepGradient(cx, cy, cols,
+            new float[] { 0f, 0.25f, 0.62f, 0.75f, 0.88f, 0.98f, 1f }));
+        c.drawCircle(cx, cy, outerR - band * 0.5f, p);
         p.setShader(null);
 
-        // Inner dark groove & specular edge
-        p.setStrokeWidth(Math.max(2f, 3.5f * d));
-        p.setColor(0xFF343840);
-        c.drawCircle(cx, cy, outerR - strokeW + 1f * d, p);
+        // fine concentric brushing
+        p.setStrokeWidth(Math.max(1f, 0.6f * d));
+        for (int i = 1; i < 6; i++) {
+            p.setColor((i & 1) == 0 ? 0x18FFFFFF : 0x14000000);
+            c.drawCircle(cx, cy, innerR + band * i / 6f, p);
+        }
 
-        p.setStrokeWidth(Math.max(1f, 1.4f * d));
-        p.setColor(armed ? 0xFFE4FFAA : 0xCCFFFFFF);
+        // inner dark groove + crisp inner catch-light, outer rim
+        p.setStrokeWidth(Math.max(2f, 3f * d));
+        p.setColor(0xFF383C42);
+        c.drawCircle(cx, cy, innerR + 1f * d, p);
+        p.setStrokeWidth(Math.max(1f, 1f * d));
+        p.setColor(armed ? 0xFFE4FFAA : 0xE6FFFFFF);
+        c.drawCircle(cx, cy, innerR - 0.5f * d, p);
+        p.setColor(armed ? 0xCC2E4A04 : 0xCC202326);
         c.drawCircle(cx, cy, outerR, p);
-        c.drawCircle(cx, cy, outerR - strokeW - 1f * d, p);
-
-        mRingBmpPx = px;
-        if (armed) mRingArmedBmp = bmp;
-        else mRingRestBmp = bmp;
+        p.setColor(armed ? 0x88E4FFAA : 0x66FFFFFF);
+        c.drawCircle(cx, cy, outerR - 1.2f * d, p);
         return bmp;
     }
 
-    @Override
-    protected void onDraw(Canvas canvas) {
-        int w = getWidth();
-        int h = getHeight();
-        if (w <= 0 || h <= 0) return;
-
-        float d = getResources().getDisplayMetrics().density;
-        ensureBackdrop(w, h, d);
-        mPaint.setStyle(Paint.Style.FILL);
-        mPaint.setShader(null);
-        mPaint.setColor(0xFFFFFFFF);
-        canvas.drawBitmap(mBgBitmap, 0f, 0f, mPaint);
-
-        // Top mini Sense flip clock + date (cached per minute -> 1 GPU quad)
-        Bitmap tc = ensureTopClockBitmap(w, d);
-        mPaint.setStyle(Paint.Style.FILL);
-        mPaint.setShader(null);
-        mPaint.setColor(0xFFFFFFFF);
-        canvas.drawBitmap(tc, 0f, 0f, mPaint);
-
-        // Expanding unlock waves when dragging ring upward
-        if (mDragMode == 1) {
-            mPaint.setStyle(Paint.Style.STROKE);
-            mPaint.setStrokeWidth(2f * d);
-            mPaint.setColor(mTargetArmed ? 0xFF9CE626 : 0x55FFFFFF);
-            canvas.drawCircle(mRestRingX, mRestRingY - 100f * d, 52f * d, mPaint);
-            if (mTargetArmed) {
-                mPaint.setColor(0x667FB118);
-                canvas.drawCircle(mRestRingX, mRestRingY - 100f * d, 68f * d, mPaint);
-            }
-            mPaint.setStyle(Paint.Style.FILL);
-        }
-
-        // 4 Arc Shortcut Orbs (pre-cached bitmaps -> 4 GPU quads)
-        ensureOrbBitmaps(d);
-        float orbCx = Math.round(66f * d) * 0.5f;
-        float orbCy = 25f * d;
-        for (int i = 0; i < 4; i++) {
-            float sx = (mDragMode == 2 && mDragShortcut == i) ? mDragSX : mSlotX[i];
-            float sy = (mDragMode == 2 && mDragShortcut == i) ? mDragSY : mSlotY[i];
-            canvas.drawBitmap(mOrbBmps[i], sx - orbCx, sy - orbCy, mPaint);
-        }
-
-        // Hint label cleanly above the top rim of the resting ring
-        mTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
-        mTextPaint.setTextAlign(Paint.Align.CENTER);
-        mTextPaint.setTextSize(11.5f * d);
-        mTextPaint.setColor(mTargetArmed ? 0xFFD0F7A7 : 0xEEFFFFFF);
-        String hint = (mDragMode == 2) ? "Drop icon into ring"
-                    : (mTargetArmed ? "Release to unlock" : "Drag ring up to unlock");
-        canvas.drawText(hint, w * 0.5f, h - 108f * d, mTextPaint);
-
-        // Metallic Conical 3D Sense Drag Ring
-        Bitmap ringBmp = ensureRingBitmap(d, mTargetArmed);
-        mPaint.setShader(null);
-        mPaint.setColor(0xFFFFFFFF);
-        canvas.drawBitmap(ringBmp, mRingX - ringBmp.getWidth() * 0.5f, mRingY - ringBmp.getHeight() * 0.5f, mPaint);
+    /** lockscreen_shortcutpanel: 46px dark glass disc split by a horizon line (54x56 slot). */
+    private Bitmap renderPanel(float d) {
+        int pw = Math.round(54f * d), ph = Math.round(56f * d);
+        Bitmap bmp = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        float cx = pw * 0.5f, cy = ph * 0.5f, r = 23f * d;
+        p.setShader(new LinearGradient(0, cy - r, 0, cy,
+            0xD07A8A9C, 0xD03A4A5E, Shader.TileMode.CLAMP));
+        c.save();
+        c.clipRect(0, 0, pw, cy);
+        c.drawCircle(cx, cy, r, p);
+        c.restore();
+        p.setShader(new LinearGradient(0, cy, 0, cy + r,
+            0xE0142030, 0xE00A121C, Shader.TileMode.CLAMP));
+        c.save();
+        c.clipRect(0, cy, pw, ph);
+        c.drawCircle(cx, cy, r, p);
+        c.restore();
+        p.setShader(null);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(1f, d));
+        p.setColor(0xC0101820);
+        c.drawCircle(cx, cy, r, p);
+        return bmp;
     }
 
-    private Bitmap ensureTopClockBitmap(int w, float d) {
-        Calendar cal = Calendar.getInstance();
-        boolean is24 = DateFormat.is24HourFormat(getContext());
-        int hr = is24 ? cal.get(Calendar.HOUR_OF_DAY) : cal.get(Calendar.HOUR);
-        if (!is24 && hr == 0) hr = 12;
-        String hStr = String.valueOf(hr);
-        String mStr = String.format(Locale.US, "%02d", cal.get(Calendar.MINUTE));
-        String ampm = is24 ? "" : (cal.get(Calendar.AM_PM) == Calendar.AM ? "AM" : "PM");
-        String date = new SimpleDateFormat("EEE, MMM d", Locale.US).format(cal.getTime());
-        String key = hStr + ":" + mStr + ":" + ampm + ":" + date;
+    /** 60x74 item: 46px icon centred in the 54x56 panel slot, 14sp label below (-4px). */
+    private Bitmap renderItem(int i, float d) {
+        int iw = Math.round(ITEM_W * d), ih = Math.round(ITEM_H * d);
+        Bitmap bmp = Bitmap.createBitmap(iw, ih, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        int iconPx = Math.round(46f * d);
+        Bitmap icon = SenseIcons.makeIcon(getContext(), SHORTCUT_ICONS[i], iconPx);
+        float il = (iw - icon.getWidth()) * 0.5f;
+        float it = (56f * d - icon.getHeight()) * 0.5f;
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        c.drawBitmap(icon, il, it, p);
+        icon.recycle();
 
-        int h = Math.round(168f * d);
-        if (mTopClockBmp != null && !mTopClockBmp.isRecycled() && mTopClockW == w && key.equals(mTopClockKey)) {
-            return mTopClockBmp;
-        }
-        if (mTopClockBmp == null || mTopClockBmp.isRecycled() || mTopClockW != w) {
-            if (mTopClockBmp != null) mTopClockBmp.recycle();
-            mTopClockBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-            mTopClockW = w;
-        } else {
-            mTopClockBmp.eraseColor(0);
-        }
-        drawTopClock(new Canvas(mTopClockBmp), w, d, hStr, mStr, ampm, date);
-        mTopClockKey = key;
-        return mTopClockBmp;
-    }
-
-    private void ensureOrbBitmaps(float d) {
-        if (mOrbDensity == d && mOrbBmps[0] != null && !mOrbBmps[0].isRecycled()) return;
-        int ow = Math.round(66f * d);
-        int oh = Math.round(66f * d);
-        for (int i = 0; i < 4; i++) {
-            if (mOrbBmps[i] != null) mOrbBmps[i].recycle();
-            mOrbBmps[i] = Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888);
-            Canvas c = new Canvas(mOrbBmps[i]);
-            drawShortcutOrb(c, ow * 0.5f, 25f * d, i, SHORTCUT_LABELS[i], SHORTCUT_COLORS[i], d);
-        }
-        mOrbDensity = d;
-    }
-
-    private void drawTopClock(Canvas canvas, int w, float d,
-                              String hStr, String mStr, String ampm, String date) {
-
-        float pad = 16f * d;
-        float gap = 10f * d;
-        float cw = (w - 2f * pad - gap) * 0.5f;
-        float ch = 96f * d;
-        float top = 26f * d;
-
-        // Smoked-glass header strip behind carrier label and date bar
-        mRect.set(10f * d, top + 12f * d, w - 10f * d, top + ch + 38f * d);
-        mPaint.setShader(new LinearGradient(0, mRect.top, 0, mRect.bottom,
-            new int[] { 0x805A606A, 0xA8181C22, 0xC80C0F14 },
-            new float[] { 0f, 0.45f, 1f }, Shader.TileMode.CLAMP));
-        canvas.drawRoundRect(mRect, 9f * d, 9f * d, mPaint);
-        mPaint.setShader(null);
-        mPaint.setStyle(Paint.Style.STROKE);
-        mPaint.setStrokeWidth(Math.max(1f, 1f * d));
-        mPaint.setColor(0x48FFFFFF);
-        canvas.drawRoundRect(mRect, 9f * d, 9f * d, mPaint);
-        mPaint.setStyle(Paint.Style.FILL);
-
-        mTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
+        mTextPaint.setTypeface(Typeface.DEFAULT);
         mTextPaint.setTextAlign(Paint.Align.CENTER);
-        mTextPaint.setTextSize(11f * d);
-        mTextPaint.setColor(0xFFE6ECF4);
-        mTextPaint.setShadowLayer(1.2f * d, 0f, 1f * d, 0xDD000000);
-        canvas.drawText("iPod touch", w * 0.5f, 16f * d, mTextPaint);
-        mTextPaint.setShadowLayer(0f, 0f, 0f, 0);
-
-        drawMiniCard(canvas, pad, top, cw, ch, hStr, ampm, d);
-        drawMiniCard(canvas, pad + cw + gap, top, cw, ch, mStr, "", d);
-
-        mTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
-        mTextPaint.setTextAlign(Paint.Align.CENTER);
-        mTextPaint.setTextSize(12f * d);
+        mTextPaint.setTextSize(14f * d);
         mTextPaint.setColor(0xFFFFFFFF);
-        mTextPaint.setShadowLayer(1.2f * d, 0f, 1f * d, 0xDD000000);
-        canvas.drawText(date + "  \u00B7  15\u00B0 Mostly Cloudy", w * 0.5f, top + ch + 25f * d, mTextPaint);
-        mTextPaint.setShadowLayer(0f, 0f, 0f, 0);
-    }
-
-    private void drawMiniCard(Canvas canvas, float x, float y, float w, float h, String txt, String tag, float d) {
-        mRect.set(x, y, x + w, y + h);
-        mPaint.setShader(null);
-        mPaint.setColor(0x50000000);
-        canvas.drawRoundRect(new RectF(x + 1f * d, y + 3f * d, x + w + 1f * d, y + h + 3.5f * d), 8f * d, 8f * d, mPaint);
-        mPaint.setColor(0xFFB4BAC2);
-        canvas.drawRoundRect(new RectF(x, y + 2f * d, x + w, y + h + 2f * d), 8f * d, 8f * d, mPaint);
-
-        mPaint.setColor(0xFFFFFFFF);
-        mPaint.setShader(new LinearGradient(0, y, 0, y + h,
-            new int[] { 0xFFFCFCFC, 0xFFE6EAEE, 0xFFFFFFFF, 0xFFD4D8DF },
-            new float[] { 0f, 0.49f, 0.51f, 1f }, Shader.TileMode.CLAMP));
-        canvas.drawRoundRect(mRect, 8f * d, 8f * d, mPaint);
-        mPaint.setShader(null);
-
-        mTextPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
-        mTextPaint.setStyle(Paint.Style.FILL_AND_STROKE);
-        mTextPaint.setStrokeWidth(1.3f * d);
-        mTextPaint.setTextScaleX(0.86f);
-        mTextPaint.setTextSize(h * 0.80f);
-        mTextPaint.setTextAlign(Paint.Align.CENTER);
-        mTextPaint.setColor(0xFF14181E);
+        mTextPaint.setShadowLayer(1.2f, 1f * d, 1f * d, 0xFF000000);
         Paint.FontMetrics fm = mTextPaint.getFontMetrics();
-        canvas.drawText(txt, x + w * 0.5f, y + h * 0.5f - (fm.ascent + fm.descent) * 0.5f, mTextPaint);
-        mTextPaint.setStyle(Paint.Style.FILL);
+        float baseline = 52f * d - fm.top;
+        String label = SHORTCUT_LABELS[i];
+        float maxW = iw - 2f * d;
+        float tw = mTextPaint.measureText(label);
+        if (tw > maxW) mTextPaint.setTextScaleX(maxW / tw);
+        c.drawText(label, iw * 0.5f, Math.min(baseline, ih - fm.descent), mTextPaint);
         mTextPaint.setTextScaleX(1f);
-
-        if (tag.length() > 0) {
-            mTextPaint.setTextSize(9.5f * d);
-            mTextPaint.setTextAlign(Paint.Align.LEFT);
-            canvas.drawText(tag, x + 6f * d, y + h - 7f * d, mTextPaint);
-        }
-        mPaint.setColor(0x99383E46);
-        canvas.drawRect(x + 1f, y + h * 0.5f - 0.5f * d, x + w - 1f, y + h * 0.5f + 0.3f * d, mPaint);
-        mPaint.setColor(0xCCFFFFFF);
-        canvas.drawRect(x + 1f, y + h * 0.5f + 0.3f * d, x + w - 1f, y + h * 0.5f + 0.9f * d, mPaint);
-    }
-
-    private void drawShortcutOrb(Canvas canvas, float cx, float cy, int idx, String label, int col, float d) {
-        float r = 21f * d;
-        mPaint.setShader(null);
-        mPaint.setColor(0x70000000);
-        canvas.drawCircle(cx, cy + 2.5f * d, r + 2f * d, mPaint);
-        mPaint.setColor(0xFFFFFFFF);
-        mPaint.setShader(new LinearGradient(0, cy - r, 0, cy + r, col, 0xFF12161D, Shader.TileMode.CLAMP));
-        cCircleWithGloss(canvas, cx, cy, r, d);
-
-        // Crisp white shortcut glyph inside orb
-        mPaint.setColor(0xFFF6F8FA);
-        if (idx == 0) {
-            // Music note
-            canvas.drawCircle(cx - 4f * d, cy + 4f * d, 3.2f * d, mPaint);
-            canvas.drawCircle(cx + 4f * d, cy + 2.5f * d, 3.2f * d, mPaint);
-            canvas.drawRect(cx - 2f * d, cy - 7f * d, cx - 0.5f * d, cy + 4f * d, mPaint);
-            canvas.drawRect(cx + 6f * d, cy - 8.5f * d, cx + 7.5f * d, cy + 2.5f * d, mPaint);
-            canvas.drawRect(cx - 2f * d, cy - 8.5f * d, cx + 7.5f * d, cy - 6f * d, mPaint);
-        } else if (idx == 1) {
-            // Photos frame
-            mPaint.setStyle(Paint.Style.STROKE);
-            mPaint.setStrokeWidth(1.6f * d);
-            canvas.drawRoundRect(new RectF(cx - 8.5f * d, cy - 6.5f * d, cx + 8.5f * d, cy + 6.5f * d),
-                1.5f * d, 1.5f * d, mPaint);
-            mPaint.setStyle(Paint.Style.FILL);
-            Path mtn = new Path();
-            mtn.moveTo(cx - 6.5f * d, cy + 4.5f * d);
-            mtn.lineTo(cx - 1.5f * d, cy - 2f * d);
-            mtn.lineTo(cx + 2.5f * d, cy + 2f * d);
-            mtn.lineTo(cx + 5f * d, cy - 0.5f * d);
-            mtn.lineTo(cx + 7f * d, cy + 4.5f * d);
-            mtn.close();
-            canvas.drawPath(mtn, mPaint);
-        } else if (idx == 2) {
-            // Browser globe
-            mPaint.setStyle(Paint.Style.STROKE);
-            mPaint.setStrokeWidth(1.5f * d);
-            canvas.drawCircle(cx, cy, 8.5f * d, mPaint);
-            canvas.drawOval(new RectF(cx - 4f * d, cy - 8.5f * d, cx + 4f * d, cy + 8.5f * d), mPaint);
-            canvas.drawLine(cx - 8.5f * d, cy, cx + 8.5f * d, cy, mPaint);
-            mPaint.setStyle(Paint.Style.FILL);
-        } else {
-            // Settings gear
-            canvas.drawCircle(cx, cy, 5.5f * d, mPaint);
-            for (int t = 0; t < 8; t++) {
-                double a = (Math.PI * 2.0 * t) / 8.0;
-                canvas.drawCircle(cx + (float) Math.cos(a) * 6.8f * d,
-                                  cy + (float) Math.sin(a) * 6.8f * d, 2.0f * d, mPaint);
-            }
-            mPaint.setColor(0xFF282E36);
-            canvas.drawCircle(cx, cy, 2.8f * d, mPaint);
-        }
-
-        mTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
-        mTextPaint.setTextAlign(Paint.Align.CENTER);
-        mTextPaint.setTextSize(10f * d);
-        mTextPaint.setColor(0xFFFFFFFF);
-        mTextPaint.setShadowLayer(1.2f * d, 0f, 1f * d, 0xDD000000);
-        canvas.drawText(label, cx, cy + r + 13f * d, mTextPaint);
         mTextPaint.setShadowLayer(0f, 0f, 0f, 0);
+        return bmp;
     }
 
-    private void cCircleWithGloss(Canvas canvas, float cx, float cy, float r, float d) {
-        canvas.drawCircle(cx, cy, r, mPaint);
-        mPaint.setShader(null);
-        canvas.save();
-        Path orbClip = new Path();
-        orbClip.addCircle(cx, cy, r - 1f, Path.Direction.CW);
-        canvas.clipPath(orbClip);
-        mPaint.setShader(new LinearGradient(0, cy - r, 0, cy, 0x60FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
-        canvas.drawRect(cx - r, cy - r, cx + r, cy, mPaint);
-        mPaint.setShader(null);
-        canvas.restore();
-        mPaint.setStyle(Paint.Style.STROKE);
-        mPaint.setStrokeWidth(1.4f * d);
-        mPaint.setColor(0xD8FFFFFF);
-        canvas.drawCircle(cx, cy, r, mPaint);
-        mPaint.setStyle(Paint.Style.FILL);
+    // ---------------------------------------------------------------- time status
+
+    /** Recomputes the minute key; returns true when the visible time/date changed. */
+    private boolean refreshTimeKey() {
+        mCal.setTimeInMillis(System.currentTimeMillis());
+        boolean is24 = DateFormat.is24HourFormat(getContext());
+        mKeyBuf.setLength(0);
+        mKeyBuf.append(is24 ? mCal.get(Calendar.HOUR_OF_DAY) : mCal.get(Calendar.HOUR))
+               .append(':').append(mCal.get(Calendar.MINUTE))
+               .append(is24 ? 'H' : (mCal.get(Calendar.AM_PM) == Calendar.AM ? 'A' : 'P'))
+               .append(mCal.get(Calendar.DAY_OF_YEAR));
+        if (mTimeKey.contentEquals(mKeyBuf)) return false;
+        mTimeKey = mKeyBuf.toString();
+        return true;
+    }
+
+    private void renderTimeBitmap() {
+        int w = getWidth();
+        if (w <= 0) return;
+        float d = getResources().getDisplayMetrics().density;
+        int bh = Math.round(120f * d);
+        if (mTimeBmp == null || mTimeBmp.isRecycled() || mTimeW != w) {
+            if (mTimeBmp != null) mTimeBmp.recycle();
+            mTimeBmp = Bitmap.createBitmap(w, bh, Bitmap.Config.ARGB_8888);
+            mTimeW = w;
+        } else {
+            mTimeBmp.eraseColor(0);
+        }
+        Canvas c = new Canvas(mTimeBmp);
+
+        boolean is24 = DateFormat.is24HourFormat(getContext());
+        int hr = is24 ? mCal.get(Calendar.HOUR_OF_DAY) : mCal.get(Calendar.HOUR);
+        if (!is24 && hr == 0) hr = 12;
+        String time = (is24 && hr < 10 ? "0" : "") + hr + ":" + (mCal.get(Calendar.MINUTE) < 10 ? "0" : "")
+                + mCal.get(Calendar.MINUTE);
+        String ampm = is24 ? "" : (mCal.get(Calendar.AM_PM) == Calendar.AM ? "AM" : "PM");
+        String date = mDateFmt.format(mCal.getTime());
+
+        float cx = w * 0.5f;
+        float y0 = -mOffY; // stock time_status sits at keyguard y=0
+
+        mTextPaint.setTypeface(Typeface.DEFAULT);
+        mTextPaint.setTextAlign(Paint.Align.CENTER);
+        mTextPaint.setColor(0xFFFFFFFF);
+        mTextPaint.setShadowLayer(1f, 1f * d, 1f * d, 0xFF000000);
+
+        // carrier (14sp, marginTop 35px)
+        mTextPaint.setTextSize(14f * d);
+        Paint.FontMetrics fm = mTextPaint.getFontMetrics();
+        float carrierTop = y0 + 35f * d;
+        c.drawText("iPod touch", cx, carrierTop - fm.top, mTextPaint);
+        float carrierBottom = carrierTop + (fm.bottom - fm.top) + 2f * d;
+
+        // time (48sp, marginTop -17px) with AM/PM (20sp) to its right
+        mTextPaint.setTextSize(48f * d);
+        fm = mTextPaint.getFontMetrics();
+        float timeTop = carrierBottom - 17f * d;
+        float timeBase = timeTop - fm.top;
+        float timeW = mTextPaint.measureText(time);
+        // Stock: time is centerHorizontal, AM/PM hangs toRightOf it
+        float timeLeft = cx - timeW * 0.5f;
+        mTextPaint.setTextAlign(Paint.Align.LEFT);
+        c.drawText(time, timeLeft, timeBase, mTextPaint);
+        if (ampm.length() > 0) {
+            mTextPaint.setTextSize(20f * d);
+            Paint.FontMetrics afm = mTextPaint.getFontMetrics();
+            c.drawText(ampm, timeLeft + timeW + 4f * d, timeTop + 18f * d - afm.top, mTextPaint);
+        }
+        float timeBottom = timeTop + (fm.bottom - fm.top) + 2f * d;
+
+        // date (14sp, marginTop -11px)
+        mTextPaint.setTextAlign(Paint.Align.CENTER);
+        mTextPaint.setTextSize(14f * d);
+        fm = mTextPaint.getFontMetrics();
+        c.drawText(date, cx, timeBottom - 11f * d - fm.top, mTextPaint);
+        mTextPaint.setShadowLayer(0f, 0f, 0f, 0);
     }
 }
