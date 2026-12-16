@@ -14,16 +14,16 @@
     <item android:state_focused="true" android:state_pressed="true">
         <shape android:shape="rectangle">
             <gradient
-                android:startColor="#e09ce626"
-                android:endColor="#e05d9408"
+                android:startColor="#e0b9ef39"
+                android:endColor="#e0649016"
                 android:angle="270" />
         </shape>
     </item>
     <item android:state_focused="false" android:state_pressed="true">
         <shape android:shape="rectangle">
             <gradient
-                android:startColor="#e09ce626"
-                android:endColor="#e05d9408"
+                android:startColor="#e0b9ef39"
+                android:endColor="#e0649016"
                 android:angle="270" />
         </shape>
     </item>
