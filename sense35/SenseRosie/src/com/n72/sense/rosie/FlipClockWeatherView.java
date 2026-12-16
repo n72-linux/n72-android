@@ -448,17 +448,18 @@ public final class FlipClockWeatherView extends View {
         canvas.drawRoundRect(mRect, r, r, mPaint);
         mPaint.setStyle(Paint.Style.FILL);
 
-        // Stock flip_0..9 glyphs (48x83 in a ~114px card): heavy, slightly condensed grotesque
-        float fontSz = h * 0.80f;
-        mTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
+        // Stock flip_0..9 (measured): glyph height ~72% of the visible card, stem ~0.13 of
+        // glyph height -> Droid Sans regular weight (stem ~0.13 cap) at cap = 0.68h, condensed.
+        float fontSz = h * 0.95f;
+        mTextPaint.setTypeface(Typeface.DEFAULT);
         mTextPaint.setStyle(Paint.Style.FILL_AND_STROKE);
-        mTextPaint.setStrokeWidth(0.5f * d);
-        mTextPaint.setTextScaleX(0.88f);
+        mTextPaint.setStrokeWidth(0.4f * d);
+        mTextPaint.setTextScaleX(0.86f);
         mTextPaint.setTextSize(fontSz);
         mTextPaint.setTextAlign(Paint.Align.CENTER);
-        Paint.FontMetrics fm = mTextPaint.getFontMetrics();
         float cx = x + w * 0.5f;
-        float baseline = y + h * 0.50f - (fm.ascent + fm.descent) * 0.5f;
+        // centre on digit cap height (Droid Sans cap ~0.714 em), not the font box
+        float baseline = y + h * 0.50f + 0.357f * fontSz;
 
         if (prog >= 0.99f) {
             drawClippedCardDigit(canvas, curText, cx, baseline, x, y, w, h, true, d);

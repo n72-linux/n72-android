@@ -386,12 +386,12 @@ public final class RosieDockView extends View {
             mThumbPts[k + 3] = (curveY(xb) - 3f) * d;
         }
         mPaint.setShader(null);
+        // Butt caps keep drawLines on libn72hwui's batched quad path (no CPU cap tessellation)
         mPaint.setStyle(Paint.Style.STROKE);
-        mPaint.setStrokeCap(Paint.Cap.ROUND);
+        mPaint.setStrokeCap(Paint.Cap.BUTT);
         mPaint.setStrokeWidth(3f * d);
         mPaint.setColor(mScrollActive ? 0xFFFFFFFF : 0xE6F4F4F4);
         canvas.drawLines(mThumbPts, mPaint);
-        mPaint.setStrokeCap(Paint.Cap.BUTT);
         mPaint.setStyle(Paint.Style.FILL);
     }
 }

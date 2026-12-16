@@ -11,6 +11,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
@@ -240,26 +241,29 @@ public final class AppDrawerView extends LinearLayout {
         pressed.setCornerRadius(6f * d);
         StateListDrawable sl = new StateListDrawable();
         sl.addState(new int[] { android.R.attr.state_pressed }, pressed);
-        sl.addState(new int[] {}, new GradientDrawable());
+        sl.addState(new int[] {}, new ColorDrawable(0));
         return sl;
     }
 
     /** Dark woven-mesh texture tile (HTC common_app_bkg look), generated procedurally. */
     private BitmapDrawable makeMesh(float d) {
         if (sMesh == null || sMesh.isRecycled()) {
+            // Own 8x8 twill: a 1px diagonal thread every 4px plus a faint counter-diagonal,
+            // giving the dark textured-carbon feel of HTC chrome without reusing its tile.
             int u = Math.max(1, Math.round(d));
-            sMesh = Bitmap.createBitmap(6 * u, 4 * u, Bitmap.Config.ARGB_8888);
-            sMesh.eraseColor(0xFF000000);
+            int n = 8;
+            sMesh = Bitmap.createBitmap(n * u, n * u, Bitmap.Config.ARGB_8888);
+            sMesh.eraseColor(0xFF050505);
             Canvas c = new Canvas(sMesh);
             Paint p = new Paint();
-            p.setColor(0xFF4A4A4A);
-            // basket weave: alternating horizontal 3-unit dashes and short vertical ticks
-            c.drawRect(3 * u, 1 * u, 6 * u, 2 * u, p);
-            c.drawRect(0, 3 * u, 3 * u, 4 * u, p);
-            c.drawRect(1 * u, 0, 2 * u, 1 * u, p);
-            c.drawRect(1 * u, 2 * u, 2 * u, 3 * u, p);
-            c.drawRect(4 * u, 0, 5 * u, 1 * u, p);
-            c.drawRect(4 * u, 2 * u, 5 * u, 3 * u, p);
+            for (int i = 0; i < n; i++) {
+                p.setColor(0xFF3A3A3A);
+                c.drawRect(i * u, (i % 4) * u, (i + 1) * u, (i % 4 + 1) * u, p);
+                c.drawRect(i * u, (i % 4 + 4) * u, (i + 1) * u, (i % 4 + 5) * u, p);
+                p.setColor(0xFF1C1C1C);
+                int j = (n - 1 - i) % n;
+                c.drawRect(i * u, j * u, (i + 1) * u, (j + 1) * u, p);
+            }
         }
         BitmapDrawable bd = new BitmapDrawable(getResources(), sMesh);
         bd.setTileModeXY(Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
