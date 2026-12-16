@@ -63,6 +63,8 @@ struct n72_fb_context {
 static pthread_mutex_t g_mbx_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_mbx_fd = -1;
 
+static int bpp_for_format(int format);
+
 #define N72_LOCK_RANGE_SLOTS 16
 struct n72_lock_range {
 	const struct n72_private_handle_t *hnd;
