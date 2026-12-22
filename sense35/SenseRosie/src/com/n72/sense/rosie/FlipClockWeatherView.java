@@ -405,13 +405,14 @@ public final class FlipClockWeatherView extends View {
         float baseRight = Math.round(309f * sx);
         float baseTop = Math.max(28f * d, h * 0.214f);
 
-        // Portrait 3-leaf stacked flip cards: 110x122 at x=37..146 and x=172..281 (25px gap)
+        // Portrait 3-leaf stacked flip cards: keep 50dp headroom below cards for weather strip
+        float baseBot = h - 3f * d;
         float cardLeftX = 37f * sx;
         float cardRightX = 172f * sx;
         float cardW = 110f * sx;
-        float maxCardH = Math.max(84f * d, h - 54f * d);
-        float cardH = Math.min(122f * d, maxCardH);
-        float cardTop = Math.max(5f * d, baseTop - 13f * d);
+        float cardTop = Math.max(4f * d, baseTop - 15f * d);
+        float maxCardH = Math.max(76f * d, baseBot - cardTop - 48f * d);
+        float cardH = Math.min(116f * d, maxCardH);
 
         drawFlipCard(canvas, cardLeftX, cardTop, cardW, cardH, mPrevHour, mCurHour, mFlipHourProg, mAmPm, d);
         drawFlipCard(canvas, cardRightX, cardTop, cardW, cardH, mPrevMin, mCurMin, mFlipMinProg, "", d);
@@ -484,23 +485,23 @@ public final class FlipClockWeatherView extends View {
         mPaint.setColor(0xFFCACDD2);
         canvas.drawRoundRect(new RectF(x, y - 1.3f * d, x + w, y + h), r, r, mPaint);
 
-        // Upper leaf (#FFFFFF -> #DADADA)
+        // Upper leaf (#F4F5F7 -> #D4D7DC)
         mRect.set(x, y, x + w, y + h);
         canvas.save();
         canvas.clipRect(x - 1f, y - 1f, x + w + 1f, y + h * 0.5f - 0.5f * d);
         mPaint.setColor(0xFFFFFFFF);
         mPaint.setShader(new LinearGradient(0f, y, 0f, y + h * 0.5f,
-            0xFFFFFFFF, 0xFFDADADA, Shader.TileMode.CLAMP));
+            0xFFF4F5F7, 0xFFD4D7DC, Shader.TileMode.CLAMP));
         canvas.drawRoundRect(mRect, r, r, mPaint);
         mPaint.setShader(null);
         canvas.restore();
 
-        // Lower leaf snaps back to crisp #FFFFFF at the hinge
+        // Lower leaf (#ECEDF0 -> #E4E6EA -> #CFD2D8)
         canvas.save();
         canvas.clipRect(x - 1f, y + h * 0.5f + 0.5f * d, x + w + 1f, y + h + 1f);
         mPaint.setColor(0xFFFFFFFF);
         mPaint.setShader(new LinearGradient(0f, y + h * 0.5f, 0f, y + h,
-            new int[] { 0xFFFFFFFF, 0xFFF2F2F2, 0xFFD8D8D8 },
+            new int[] { 0xFFECEDF0, 0xFFE4E6EA, 0xFFCFD2D8 },
             new float[] { 0f, 0.58f, 1f }, Shader.TileMode.CLAMP));
         canvas.drawRoundRect(mRect, r, r, mPaint);
         mPaint.setShader(null);
@@ -512,15 +513,15 @@ public final class FlipClockWeatherView extends View {
         canvas.drawRoundRect(mRect, r, r, mPaint);
         mPaint.setStyle(Paint.Style.FILL);
 
-        // Bold condensed two-zone split-metal digits (~72% card height)
-        float fontSz = h * 0.98f;
+        // Bold condensed two-zone split-metal digits (~65% card height with breathing room)
+        float fontSz = h * 0.86f;
         mTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
         mTextPaint.setStyle(Paint.Style.FILL);
-        mTextPaint.setTextScaleX(0.78f);
+        mTextPaint.setTextScaleX(curText.length() >= 2 ? 0.72f : 0.78f);
         mTextPaint.setTextSize(fontSz);
         mTextPaint.setTextAlign(Paint.Align.CENTER);
         float cx = x + w * 0.5f;
-        float baseline = y + h * 0.50f + 0.357f * fontSz;
+        float baseline = y + h * 0.50f + 0.34f * fontSz;
 
         if (prog >= 0.99f) {
             drawClippedCardDigit(canvas, curText, cx, baseline, x, y, w, h, true, d);
@@ -571,12 +572,12 @@ public final class FlipClockWeatherView extends View {
             canvas.drawText(tag, x + 6f * d, y + h - 7f * d, mTextPaint);
         }
 
-        // Crisp 1px #8E8E8E fold crease + subtle white lower highlight
+        // Crisp 1.2dp #767A80 fold crease + subtle lower specular
         mPaint.setShader(null);
-        mPaint.setColor(0xFF8E8E8E);
-        canvas.drawRect(x + 1f, y + h * 0.5f - 0.5f * d, x + w - 1f, y + h * 0.5f + 0.45f * d, mPaint);
-        mPaint.setColor(0xC8FFFFFF);
-        canvas.drawRect(x + 1f, y + h * 0.5f + 0.45f * d, x + w - 1f, y + h * 0.5f + 1.0f * d, mPaint);
+        mPaint.setColor(0xFF767A80);
+        canvas.drawRect(x + 1f, y + h * 0.5f - 0.6f * d, x + w - 1f, y + h * 0.5f + 0.6f * d, mPaint);
+        mPaint.setColor(0x60FFFFFF);
+        canvas.drawRect(x + 1f, y + h * 0.5f + 0.6f * d, x + w - 1f, y + h * 0.5f + 1.2f * d, mPaint);
     }
 
     private void drawClippedCardDigit(Canvas canvas, String text, float cx, float baseline,
@@ -586,13 +587,13 @@ public final class FlipClockWeatherView extends View {
             canvas.clipRect(x, y, x + w, y + h * 0.5f - 0.5f * d);
             mTextPaint.setColor(0xFFFFFFFF);
             mTextPaint.setShader(new LinearGradient(0f, y + h * 0.08f, 0f, y + h * 0.5f,
-                new int[] { 0xFF7A7A7A, 0xFF222222, 0xFF000000 },
+                new int[] { 0xFF646464, 0xFF222222, 0xFF000000 },
                 new float[] { 0f, 0.55f, 1f }, Shader.TileMode.CLAMP));
         } else {
             canvas.clipRect(x, y + h * 0.5f + 0.5f * d, x + w, y + h);
             mTextPaint.setColor(0xFFFFFFFF);
             mTextPaint.setShader(new LinearGradient(0f, y + h * 0.5f, 0f, y + h * 0.92f,
-                new int[] { 0xFF787878, 0xFF3A3A3A, 0xFF000000 },
+                new int[] { 0xFF383838, 0xFF1C1C1C, 0xFF000000 },
                 new float[] { 0f, 0.42f, 1f }, Shader.TileMode.CLAMP));
         }
         canvas.drawText(text, cx, baseline, mTextPaint);
@@ -629,7 +630,7 @@ public final class FlipClockWeatherView extends View {
         } else {
             // Volumetric 3D sun peeking behind fluffy cumulus cloud (classic Sense 3.5)
             if (mCondKind == COND_CLOUDY) {
-                draw3DSun(c, p, bw * 0.63f, bh * 0.33f, bh * 0.23f);
+                draw3DSun(c, p, bw * 0.63f, bh * 0.38f, bh * 0.22f);
             }
             c.save();
             c.translate((bw - s) * 0.5f, (bh - s) * 0.38f + bh * 0.08f);
@@ -661,9 +662,9 @@ public final class FlipClockWeatherView extends View {
 
     private static void draw3DSun(Canvas c, Paint p, float cx, float cy, float r) {
         p.setColor(0xFFFFFFFF);
-        p.setShader(new RadialGradient(cx, cy, r * 1.9f,
-            0x80FFC830, 0x00FFC830, Shader.TileMode.CLAMP));
-        c.drawCircle(cx, cy, r * 1.9f, p);
+        p.setShader(new RadialGradient(cx, cy, r * 1.40f,
+            0x78FFC830, 0x00FFC830, Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, r * 1.40f, p);
         p.setShader(new RadialGradient(cx - r * 0.25f, cy - r * 0.25f, r * 1.25f,
             new int[] { 0xFFFFFAAC, 0xFFFFCA28, 0xFFE67E00 },
             new float[] { 0f, 0.55f, 1f }, Shader.TileMode.CLAMP));

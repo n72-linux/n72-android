@@ -539,9 +539,9 @@ static void n72_kms_flip(struct n72_fb_context *ctx, uint32_t fb_id)
 	static int s_kms_async = -1;
 
 	if (s_kms_async < 0) {
-		char prop[16] = "1";
-		property_get("debug.n72.kms_async", prop, "1");
-		s_kms_async = (prop[0] == '0') ? 0 : 1;
+		char prop[16] = "0";
+		property_get("debug.n72.kms_async", prop, "0");
+		s_kms_async = (prop[0] == '1') ? 1 : 0;
 	}
 
 	n72_kms_wait_flip(ctx);

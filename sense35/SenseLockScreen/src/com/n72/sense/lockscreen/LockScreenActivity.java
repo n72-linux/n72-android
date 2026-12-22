@@ -13,6 +13,8 @@ import android.widget.Toast;
  * Sense 3.5 Drag-Ring Lockscreen Activity.
  */
 public final class LockScreenActivity extends Activity {
+    private RingLockView mRingView;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -21,14 +23,24 @@ public final class LockScreenActivity extends Activity {
 
         startService(new Intent(this, LockService.class));
 
-        RingLockView view = new RingLockView(this, new RingLockView.Callback() {
+        mRingView = new RingLockView(this, new RingLockView.Callback() {
             @Override
             public void onUnlock(int shortcutIndex) {
                 launchTarget(shortcutIndex);
                 finish();
             }
         });
-        setContentView(view);
+        setContentView(mRingView);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (mRingView != null) {
+            mRingView.recycleArtwork();
+            mRingView = null;
+        }
+        super.onDestroy();
+        System.gc();
     }
 
     private void launchTarget(int idx) {

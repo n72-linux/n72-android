@@ -145,6 +145,7 @@ public final class CarouselOverlayView extends GLSurfaceView implements GLSurfac
 
     private void settleNow() {
         final int page = (((Math.round(mAngleDeg / 72f)) % 5) + 5) % 5;
+        mAngleDeg = page * 72f;
         mSettling = false;
         mUiHandler.post(new Runnable() {
             @Override
@@ -218,21 +219,42 @@ public final class CarouselOverlayView extends GLSurfaceView implements GLSurfac
         gl.glTexCoordPointer(2, GL10.GL_FLOAT, 0, mTexBuf);
 
         float radius = 1.55f;
+        final float[] panelTheta = new float[5];
+        final float[] panelX = new float[5];
+        final float[] panelZ = new float[5];
+        final float[] panelCos = new float[5];
+        final int[] order = { 0, 1, 2, 3, 4 };
         for (int i = 0; i < 5; i++) {
-            float thetaDeg = i * 72f - mAngleDeg;
+            float thetaDeg = ((i * 72f - mAngleDeg) % 360f + 540f) % 360f - 180f;
             double rad = Math.toRadians(thetaDeg);
-            float x = (float) Math.sin(rad) * radius;
-            float z = (float) Math.cos(rad) * radius - 3.65f;
-
+            panelTheta[i] = thetaDeg;
+            panelX[i] = (float) Math.sin(rad) * radius;
+            panelZ[i] = (float) Math.cos(rad) * radius - 3.65f;
+            panelCos[i] = (float) Math.cos(rad);
+        }
+        // Sort back-to-front by z ascending for clean painter's order
+        for (int i = 0; i < 4; i++) {
+            for (int j = i + 1; j < 5; j++) {
+                if (panelZ[order[j]] < panelZ[order[i]]) {
+                    int tmp = order[i];
+                    order[i] = order[j];
+                    order[j] = tmp;
+                }
+            }
+        }
+        gl.glDisable(GL10.GL_BLEND);
+        for (int k = 0; k < 5; k++) {
+            int i = order[k];
             gl.glLoadIdentity();
-            gl.glTranslatef(x, 0.04f, z);
-            gl.glRotatef(thetaDeg * 0.85f, 0f, 1f, 0f);
+            gl.glTranslatef(panelX[i], 0.04f, panelZ[i]);
+            gl.glRotatef(panelTheta[i] * 0.85f, 0f, 1f, 0f);
 
-            float depthFade = 0.55f + 0.45f * Math.max(0f, (float) Math.cos(rad));
-            gl.glColor4f(depthFade, depthFade, depthFade, 0.96f);
+            float depthFade = 0.55f + 0.45f * Math.max(0f, panelCos[i]);
+            gl.glColor4f(depthFade, depthFade, depthFade, 1.0f);
             gl.glBindTexture(GL10.GL_TEXTURE_2D, mTexIds[i]);
             gl.glDrawArrays(GL10.GL_TRIANGLE_STRIP, 0, 4);
         }
+        gl.glEnable(GL10.GL_BLEND);
 
         gl.glDisableClientState(GL10.GL_VERTEX_ARRAY);
         gl.glDisableClientState(GL10.GL_TEXTURE_COORD_ARRAY);

@@ -86,7 +86,7 @@ public final class BokehBackgroundView extends View {
         // Opaque RGB_565 panning strip: ~390 KB instead of multi-MB ARGB sprites
         mPanBmp = Bitmap.createBitmap(pw, h, Bitmap.Config.RGB_565);
         Canvas c = new Canvas(mPanBmp);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
         p.setColor(0xFFFFFFFF);
 
         if (mTheme == THEME_CHARCOAL) {

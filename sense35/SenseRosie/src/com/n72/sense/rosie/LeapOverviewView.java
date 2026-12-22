@@ -90,8 +90,8 @@ public final class LeapOverviewView extends View {
 
         // Layout: 2 top, 1 center-big or 2-row grid (2 + 3)
         float topY = 38f * d;
-        float rowH = (h - 54f * d) * 0.47f;
         float pad = 10f * d;
+        float rowH = (h - topY - pad * 2.5f) * 0.48f;
 
         float w2 = (w - 3f * pad) * 0.5f;
         mCardRects[0].set(pad, topY, pad + w2, topY + rowH);

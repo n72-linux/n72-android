@@ -134,6 +134,22 @@ public final class RingLockView extends View {
         super.onDetachedFromWindow();
         mHandler.removeCallbacks(mClockTick);
         mHandler.removeCallbacks(mSpringStep);
+        recycleArtwork();
+    }
+
+    public void recycleArtwork() {
+        if (mBgBitmap != null) { mBgBitmap.recycle(); mBgBitmap = null; }
+        if (mRingRestBmp != null) { mRingRestBmp.recycle(); mRingRestBmp = null; }
+        if (mRingArmedBmp != null) { mRingArmedBmp.recycle(); mRingArmedBmp = null; }
+        if (mPanelBmp != null) { mPanelBmp.recycle(); mPanelBmp = null; }
+        for (int i = 0; i < 4; i++) {
+            if (mItemBmps[i] != null) { mItemBmps[i].recycle(); mItemBmps[i] = null; }
+        }
+        if (mTimeBmp != null) { mTimeBmp.recycle(); mTimeBmp = null; }
+        mBgW = 0;
+        mBgH = 0;
+        mTimeW = 0;
+        mTimeKey = "";
     }
 
     @Override
@@ -292,7 +308,7 @@ public final class RingLockView extends View {
     }
 
     private void renderBackdrop(Canvas c, int w, int h, float d) {
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
         // Full Sense 3.5 aurora gradient matching BokehBackgroundView
         p.setShader(new LinearGradient(0f, 0f, w, h * 0.88f,
             new int[] { 0xFF1638D8, 0xFF241A8C, 0xFF6B2496, 0xFF8A2E86, 0xFFE06C10, 0xFFF4A818 },
@@ -416,12 +432,12 @@ public final class RingLockView extends View {
         p.setColor(armed ? 0x40274006 : 0x30000000);
         c.drawCircle(cx, cy, innerR, p);
 
-        // Brushed-aluminum conical bezel: bright top/bottom specular (#EBEBEB->#D0D0D0), dark gunmetal flanks (#4A4A4A->#666666)
+        // Brushed-aluminum conical bezel: solid metallic silver-gray sweep
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(band);
         int[] cols = armed
             ? new int[] { 0xFF537C08, 0xFFB8EC60, 0xFFE6FFC0, 0xFFB8EC60, 0xFF4E7C08, 0xFFB8EC60, 0xFFDDFFAA, 0xFF537C08 }
-            : new int[] { 0xFF4A4A4A, 0xFF666666, 0xFFD0D0D0, 0xFFEBEBEB, 0xFF666666, 0xFF4A4A4A, 0xFFEBEBEB, 0xFF4A4A4A };
+            : new int[] { 0xFF5E6268, 0xFF8E949C, 0xFFDCDFE4, 0xFFF5F6F8, 0xFF8E949C, 0xFF5E6268, 0xFFF5F6F8, 0xFF5E6268 };
         // SweepGradient starts at 3 o'clock (0.0), 6 o'clock (0.25), 9 o'clock (0.50), 12 o'clock (0.75)
         p.setShader(new SweepGradient(cx, cy, cols,
             new float[] { 0f, 0.14f, 0.25f, 0.32f, 0.50f, 0.64f, 0.75f, 1f }));
@@ -435,10 +451,10 @@ public final class RingLockView extends View {
             c.drawCircle(cx, cy, innerR + band * i / 8f, p);
         }
 
-        // 5dp #282828 inner bevel + 1px #E0E0E0 inner lip + crisp outer rim
-        p.setStrokeWidth(Math.max(3f, 5f * d));
-        p.setColor(armed ? 0xFF2E4A04 : 0xFF282828);
-        c.drawCircle(cx, cy, innerR + 2.5f * d, p);
+        // Narrow 2.5dp #3A3E44 inner bevel + 1px #E0E0E0 inner lip + crisp outer rim
+        p.setStrokeWidth(Math.max(1.5f, 2.5f * d));
+        p.setColor(armed ? 0xFF2E4A04 : 0xFF3A3E44);
+        c.drawCircle(cx, cy, innerR + 1.25f * d, p);
         p.setStrokeWidth(Math.max(1f, 1f * d));
         p.setColor(armed ? 0xFFE4FFAA : 0xFFE0E0E0);
         c.drawCircle(cx, cy, innerR - 0.5f * d, p);
@@ -634,7 +650,7 @@ public final class RingLockView extends View {
         c.clipRect(x - 1f, y - 1f, x + w + 1f, y + h * 0.5f - 0.5f * d);
         p.setColor(0xFFFFFFFF);
         p.setShader(new LinearGradient(0f, y, 0f, y + h * 0.5f,
-            0xFFFFFFFF, 0xFFDADADA, Shader.TileMode.CLAMP));
+            0xFFF4F5F7, 0xFFD4D7DC, Shader.TileMode.CLAMP));
         c.drawRoundRect(mRect, r, r, p);
         p.setShader(null);
         c.restore();
@@ -643,7 +659,7 @@ public final class RingLockView extends View {
         c.clipRect(x - 1f, y + h * 0.5f + 0.5f * d, x + w + 1f, y + h + 1f);
         p.setColor(0xFFFFFFFF);
         p.setShader(new LinearGradient(0f, y + h * 0.5f, 0f, y + h,
-            new int[] { 0xFFFFFFFF, 0xFFF2F2F2, 0xFFD8D8D8 },
+            new int[] { 0xFFECEDF0, 0xFFE4E6EA, 0xFFCFD2D8 },
             new float[] { 0f, 0.58f, 1f }, Shader.TileMode.CLAMP));
         c.drawRoundRect(mRect, r, r, p);
         p.setShader(null);
@@ -656,19 +672,19 @@ public final class RingLockView extends View {
         p.setStyle(Paint.Style.FILL);
 
         // Two-zone split-metal bold condensed digits
-        float fontSz = h * 0.98f;
+        float fontSz = h * 0.86f;
         mTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
-        mTextPaint.setTextScaleX(0.78f);
+        mTextPaint.setTextScaleX(text.length() >= 2 ? 0.72f : 0.78f);
         mTextPaint.setTextSize(fontSz);
         mTextPaint.setTextAlign(Paint.Align.CENTER);
         float cx = x + w * 0.5f;
-        float baseline = y + h * 0.50f + 0.357f * fontSz;
+        float baseline = y + h * 0.50f + 0.34f * fontSz;
 
         c.save();
         c.clipRect(x, y, x + w, y + h * 0.5f - 0.5f * d);
         mTextPaint.setColor(0xFFFFFFFF);
         mTextPaint.setShader(new LinearGradient(0f, y + h * 0.08f, 0f, y + h * 0.5f,
-            new int[] { 0xFF7A7A7A, 0xFF222222, 0xFF000000 },
+            new int[] { 0xFF646464, 0xFF222222, 0xFF000000 },
             new float[] { 0f, 0.55f, 1f }, Shader.TileMode.CLAMP));
         c.drawText(text, cx, baseline, mTextPaint);
         mTextPaint.setShader(null);
@@ -678,7 +694,7 @@ public final class RingLockView extends View {
         c.clipRect(x, y + h * 0.5f + 0.5f * d, x + w, y + h);
         mTextPaint.setColor(0xFFFFFFFF);
         mTextPaint.setShader(new LinearGradient(0f, y + h * 0.5f, 0f, y + h * 0.92f,
-            new int[] { 0xFF787878, 0xFF3A3A3A, 0xFF000000 },
+            new int[] { 0xFF383838, 0xFF1C1C1C, 0xFF000000 },
             new float[] { 0f, 0.42f, 1f }, Shader.TileMode.CLAMP));
         c.drawText(text, cx, baseline, mTextPaint);
         mTextPaint.setShader(null);
@@ -693,10 +709,10 @@ public final class RingLockView extends View {
             c.drawText(tag, x + 6f * d, y + h - 7f * d, mTextPaint);
         }
 
-        // Crisp 1px #8E8E8E fold crease + subtle white lower highlight
-        p.setColor(0xFF8E8E8E);
-        c.drawRect(x + 1f, y + h * 0.5f - 0.5f * d, x + w - 1f, y + h * 0.5f + 0.45f * d, p);
-        p.setColor(0xC8FFFFFF);
-        c.drawRect(x + 1f, y + h * 0.5f + 0.45f * d, x + w - 1f, y + h * 0.5f + 1.0f * d, p);
+        // Crisp 1.2dp #767A80 fold crease + subtle lower specular
+        p.setColor(0xFF767A80);
+        c.drawRect(x + 1f, y + h * 0.5f - 0.6f * d, x + w - 1f, y + h * 0.5f + 0.6f * d, p);
+        p.setColor(0x60FFFFFF);
+        c.drawRect(x + 1f, y + h * 0.5f + 0.6f * d, x + w - 1f, y + h * 0.5f + 1.2f * d, p);
     }
 }

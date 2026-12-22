@@ -30,6 +30,7 @@ PRODUCT_PACKAGES += \
     gralloc.n72 \
     libGLES_n72 \
     libn72hwui \
+    n72-lmkd \
     n72-input-bridge \
     lights.n72 \
     sensors.n72 \

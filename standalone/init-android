@@ -18,10 +18,10 @@ mount --bind /dev/.power_state /sys/power/state 2>/dev/null || true
 [ -w /sys/class/graphics/fbcon/cursor_blink ] && echo 0 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null || true
 [ -w /sys/devices/platform/soc/38900000.lcd/panel_power ] && echo 1 > /sys/devices/platform/soc/38900000.lcd/panel_power 2>/dev/null || true
 
-# 64 MiB LZ4 ZRAM swap for 128 MiB iPod touch 2G
+# 96 MiB LZ4 ZRAM swap for 128 MiB iPod touch 2G
 if [ -e /sys/block/zram0/disksize ]; then
 	[ -w /sys/block/zram0/comp_algorithm ] && echo lz4 > /sys/block/zram0/comp_algorithm 2>/dev/null || true
-	echo 67108864 > /sys/block/zram0/disksize 2>/dev/null || true
+	echo 100663296 > /sys/block/zram0/disksize 2>/dev/null || true
 	/sbin/mkswap /dev/zram0 >/dev/null 2>&1 && /sbin/swapon /dev/zram0 2>/dev/null || true
 fi
 

@@ -2048,7 +2048,7 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
     if (!map_xfermode(&paint, &bsrc, &bdst, &skip) ||
         paint.getStyle() != SkPaint::kFill_Style ||
         paint.getShader() || paint.getColorFilter() ||
-        (!inLooper && paint.getMaskFilter()) || paint.getPathEffect() ||
+        paint.getMaskFilter() || paint.getPathEffect() ||
         textPx <= 0.0f || textPx > 96.0f ||
         SkScalarToFloat(paint.getTextScaleX()) <= 0.0f) {
         SkRect textBounds;
@@ -2264,6 +2264,7 @@ void N72HwuiCanvas::drawText(const void* text, size_t byteLength, SkScalar x,
         tmp.setLooper(NULL);
         looper->init(this, &tmp);
         while (looper->next()) {
+            tmp.setMaskFilter(NULL);
             drawTextCore(text, byteLength, x, y, NULL, NULL, 0, 0, tmp, true);
         }
         looper->restore();
@@ -2284,6 +2285,7 @@ void N72HwuiCanvas::drawPosText(const void* text, size_t byteLength,
         tmp.setLooper(NULL);
         looper->init(this, &tmp);
         while (looper->next()) {
+            tmp.setMaskFilter(NULL);
             drawTextCore(text, byteLength, 0, 0, pos, NULL, 0, 1, tmp, true);
         }
         looper->restore();
@@ -2305,6 +2307,7 @@ void N72HwuiCanvas::drawPosTextH(const void* text, size_t byteLength,
         tmp.setLooper(NULL);
         looper->init(this, &tmp);
         while (looper->next()) {
+            tmp.setMaskFilter(NULL);
             drawTextCore(text, byteLength, 0, 0, NULL, xpos, constY, 2, tmp, true);
         }
         looper->restore();

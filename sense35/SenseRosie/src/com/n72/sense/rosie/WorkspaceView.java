@@ -505,7 +505,7 @@ public final class WorkspaceView extends ViewGroup {
             mTracker.recycle();
             mTracker = null;
 
-            if (Math.abs(vx) > 1350f && mListener != null) {
+            if (Math.abs(vx) > 1650f && mListener != null) {
                 mListener.onFastFlick(vx);
                 return true;
             }
