@@ -41,6 +41,7 @@ public final class RosieActivity extends Activity {
     private RosieDockView mDock;
     private AppDrawerView mDrawer;
     private LeapOverviewView mLeap;
+    private android.app.Dialog mCarouselDialog;
     private CarouselOverlayView mCarousel;
     private LinearLayout mSoftNavBar;
 
@@ -197,7 +198,7 @@ public final class RosieActivity extends Activity {
             mDrawer.setVisibility(View.GONE);
             return;
         }
-        if (mCarousel != null) {
+        if (mCarouselDialog != null) {
             dismissCarousel();
             return;
         }
@@ -216,7 +217,7 @@ public final class RosieActivity extends Activity {
     public void onBackPressed() {
         if (mDrawer.getVisibility() == View.VISIBLE) {
             mDrawer.setVisibility(View.GONE);
-        } else if (mCarousel != null) {
+        } else if (mCarouselDialog != null) {
             dismissCarousel();
         } else if (mLeap.getVisibility() == View.VISIBLE) {
             mLeap.hideAndRelease();
@@ -255,26 +256,45 @@ public final class RosieActivity extends Activity {
     }
 
     private void openCarousel(float velDeg) {
-        Bitmap[] tex = mWorkspace.capturePanelThumbnails(256, 512);
-        if (mCarousel == null) {
-            mCarousel = new CarouselOverlayView(this, new CarouselOverlayView.Callback() {
-                @Override
-                public void onCarouselSettled(int pageIndex) {
-                    dismissCarousel();
-                    mWorkspace.jumpToPageImmediate(pageIndex);
-                }
-            });
-            mRoot.addView(mCarousel, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (mCarouselDialog != null && mCarouselDialog.isShowing()) {
+            return;
         }
-        mCarousel.showWithPanels(tex, mWorkspace.getCurrentPage(), velDeg);
+        float clampedVel = Math.max(-480f, Math.min(480f, velDeg));
+        Bitmap[] tex = mWorkspace.capturePanelThumbnails(128, 256, true);
+        mCarousel = new CarouselOverlayView(this, new CarouselOverlayView.Callback() {
+            @Override
+            public void onCarouselSettled(int pageIndex) {
+                dismissCarousel();
+                mWorkspace.jumpToPageImmediate(pageIndex);
+            }
+        });
+        mCarouselDialog = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        mCarouselDialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        mCarouselDialog.setCancelable(true);
+        mCarouselDialog.setOnCancelListener(new DialogInterface.OnCancelListener() {
+            @Override
+            public void onCancel(DialogInterface dialog) {
+                dismissCarousel();
+            }
+        });
+        mCarouselDialog.setContentView(mCarousel, new ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (mCarouselDialog.getWindow() != null) {
+            mCarouselDialog.getWindow().setLayout(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+        mCarouselDialog.show();
+        mCarousel.showWithPanels(tex, mWorkspace.getCurrentPage(), clampedVel);
     }
 
     private void dismissCarousel() {
         if (mCarousel != null) {
             mCarousel.hideAndRelease();
-            if (mRoot != null) mRoot.removeView(mCarousel);
             mCarousel = null;
+        }
+        if (mCarouselDialog != null) {
+            try { mCarouselDialog.dismiss(); } catch (Exception ignored) {}
+            mCarouselDialog = null;
         }
     }
 

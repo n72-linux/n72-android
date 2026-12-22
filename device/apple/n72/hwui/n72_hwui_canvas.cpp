@@ -1126,11 +1126,14 @@ void N72HwuiCanvas::runFallback(FallbackKind kind, const SkRect* localBounds,
     int vw = mBatcher.viewWidth();
     int vh = mBatcher.viewHeight();
 
-    SkIRect target = clip.getBounds();
-    if (!target.intersect(ox, oy, ox + vw, oy + vh)) {
+    SkIRect viewport = clip.getBounds();
+    if (!viewport.intersect(ox, oy, ox + vw, oy + vh)) {
         return;
     }
 
+    SkIRect target = viewport;
+    bool useFullUncachedBounds = false;
+    SkIRect fullDevI;
     if (localBounds) {
         SkRect devR;
         this->getTotalMatrix().mapRect(&devR, *localBounds);
@@ -1142,11 +1145,22 @@ void N72HwuiCanvas::runFallback(FallbackKind kind, const SkRect* localBounds,
             margin += 16.0f;
         }
         devR.inset(SkFloatToScalar(-margin), SkFloatToScalar(-margin));
-        SkIRect devI;
-        devR.roundOut(&devI);
-        if (!target.intersect(devI)) {
+        devR.roundOut(&fullDevI);
+        if (!target.intersect(fullDevI)) {
             return;
         }
+        if (cacheKey != 0 && clip.isRect() &&
+            fullDevI.width() > 0 && fullDevI.height() > 0 &&
+            fullDevI.width() <= 384 && fullDevI.height() <= 384) {
+            /* Cache the full unclipped drawable so sliding cards reuse 1 GPU quad without thrashing */
+            target = fullDevI;
+            useFullUncachedBounds = true;
+        } else {
+            /* Never poison N72OpCache with viewport-clipped partial bitmaps */
+            cacheKey = 0;
+        }
+    } else {
+        cacheKey = 0;
     }
 
     int w = target.width();
@@ -1194,7 +1208,7 @@ void N72HwuiCanvas::runFallback(FallbackKind kind, const SkRect* localBounds,
     memset(pixels, 0, (size_t)w * (size_t)h * 4u);
 
     SkCanvas sw(bm);
-    if (!clip.isRect()) {
+    if (!useFullUncachedBounds && !clip.isRect()) {
         SkRegion localClip(clip);
         localClip.translate(-target.fLeft, -target.fTop);
         sw.clipRegion(localClip, SkRegion::kReplace_Op);

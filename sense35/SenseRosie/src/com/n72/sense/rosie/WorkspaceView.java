@@ -49,6 +49,7 @@ public final class WorkspaceView extends ViewGroup {
     private Listener mListener;
 
     private int mCurrentPage = 2;
+    private int mLastLayoutW = -1;
     private float mDownX;
     private float mLastX;
     private boolean mDragging = false;
@@ -377,14 +378,19 @@ public final class WorkspaceView extends ViewGroup {
     }
 
     public Bitmap[] capturePanelThumbnails(int thumbW, int thumbH) {
+        return capturePanelThumbnails(thumbW, thumbH, true);
+    }
+
+    public Bitmap[] capturePanelThumbnails(int thumbW, int thumbH, boolean rgb565) {
         int n = getChildCount();
         Bitmap[] out = new Bitmap[n];
         int w = Math.max(1, getWidth());
         int h = Math.max(1, getHeight());
+        Bitmap.Config cfg = rgb565 ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888;
         for (int i = 0; i < n; i++) {
-            Bitmap b = Bitmap.createBitmap(thumbW, thumbH, Bitmap.Config.ARGB_8888);
+            Bitmap b = Bitmap.createBitmap(thumbW, thumbH, cfg);
             Canvas c = new Canvas(b);
-            c.drawColor(0xD0121822);
+            c.drawColor(0xFF141C28);
             c.scale((float) thumbW / w, (float) thumbH / h);
             getChildAt(i).draw(c);
             out[i] = b;
@@ -411,7 +417,10 @@ public final class WorkspaceView extends ViewGroup {
         for (int i = 0; i < getChildCount(); i++) {
             getChildAt(i).layout(i * w, 0, (i + 1) * w, h);
         }
-        scrollTo(mCurrentPage * w, 0);
+        if (w != mLastLayoutW || (changed && !mDragging && mScroller.isFinished())) {
+            scrollTo(mCurrentPage * w, 0);
+        }
+        mLastLayoutW = w;
     }
 
     @Override
@@ -445,7 +454,7 @@ public final class WorkspaceView extends ViewGroup {
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
-        if (ev.getPointerCount() >= 2) {
+        if (ev.getPointerCount() >= 2 && !mDragging) {
             mPinchStartDist = pointerDist(ev);
             mPinchTriggered = false;
             return true;
@@ -459,6 +468,7 @@ public final class WorkspaceView extends ViewGroup {
         } else if (action == MotionEvent.ACTION_MOVE) {
             if (Math.abs(ev.getX() - mDownX) > mTouchSlop) {
                 mDragging = true;
+                mLastX = ev.getX();
                 return true;
             }
         }
@@ -467,10 +477,11 @@ public final class WorkspaceView extends ViewGroup {
 
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
-        if (ev.getPointerCount() >= 2) {
+        if (ev.getPointerCount() >= 2 && !mDragging) {
             float dist = pointerDist(ev);
+            float pinchThresh = 72f * getResources().getDisplayMetrics().density;
             if (mPinchStartDist < 0f) mPinchStartDist = dist;
-            if (!mPinchTriggered && (mPinchStartDist - dist) > 48f) {
+            if (!mPinchTriggered && (mPinchStartDist - dist) > pinchThresh) {
                 mPinchTriggered = true;
                 if (mListener != null) mListener.onPinchIn();
             }
@@ -492,7 +503,7 @@ public final class WorkspaceView extends ViewGroup {
             float dx = mLastX - ev.getX();
             mLastX = ev.getX();
             int maxScroll = Math.max(0, (getChildCount() - 1) * getWidth());
-            int nx = Math.max(0, Math.min(maxScroll, (int) (getScrollX() + dx)));
+            int nx = Math.max(0, Math.min(maxScroll, Math.round(getScrollX() + dx)));
             scrollTo(nx, 0);
             if (maxScroll > 0 && mListener != null) {
                 mListener.onScrollProgress(nx / (float) maxScroll);

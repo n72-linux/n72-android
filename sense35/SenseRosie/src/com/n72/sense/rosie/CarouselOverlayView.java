@@ -32,14 +32,18 @@ public final class CarouselOverlayView extends GLSurfaceView implements GLSurfac
     private final FloatBuffer mVertBuf;
     private final FloatBuffer mTexBuf;
 
-    private volatile Bitmap[] mPanelBitmaps;
+    private final Object mLock = new Object();
+    private Bitmap[] mPanelBitmaps;
     private boolean mTexturesDirty = false;
     private final int[] mTexIds = new int[5];
 
-    private volatile float mAngleDeg = 0f;     // 72 deg per panel
-    private volatile float mVelDegPerSec = 0f;
-    private volatile boolean mDragging = false;
-    private volatile boolean mSettling = false;
+    private float mAngleDeg = 0f;     // 72 deg per panel
+    private float mVelDegPerSec = 0f;
+    private boolean mDragging = false;
+    private boolean mSettling = false;
+    private boolean mHoldingSettle = false;
+    private float mSettleHoldSec = 0f;
+    private float mZoom = 0.86f;
     private long mLastFrameNs = 0L;
 
     private float mDownX;
@@ -49,9 +53,8 @@ public final class CarouselOverlayView extends GLSurfaceView implements GLSurfac
     public CarouselOverlayView(Context context, Callback cb) {
         super(context);
         mCallback = cb;
-        setEGLConfigChooser(8, 8, 8, 0, 16, 0);
+        setEGLConfigChooser(8, 8, 8, 0, 0, 0);
         getHolder().setFormat(PixelFormat.RGBX_8888);
-        setZOrderOnTop(true);
         setRenderer(this);
         setRenderMode(RENDERMODE_WHEN_DIRTY);
 
@@ -76,24 +79,43 @@ public final class CarouselOverlayView extends GLSurfaceView implements GLSurfac
         mTexBuf.put(uvs).position(0);
     }
 
+    private static float clampVel(float v) {
+        if (v > 540f) return 540f;
+        if (v < -540f) return -540f;
+        return v;
+    }
+
     public void showWithPanels(Bitmap[] bitmaps, int currentPage, float initialVelDeg) {
-        recycleBitmaps(mPanelBitmaps);
-        mPanelBitmaps = bitmaps;
-        mTexturesDirty = true;
-        mAngleDeg = currentPage * 72f;
-        mVelDegPerSec = initialVelDeg;
-        mSettling = true;
-        mLastFrameNs = System.nanoTime();
+        synchronized (mLock) {
+            recycleBitmaps(mPanelBitmaps);
+            mPanelBitmaps = bitmaps;
+            mTexturesDirty = true;
+            mAngleDeg = currentPage * 72f;
+            mVelDegPerSec = clampVel(initialVelDeg);
+            mDragging = false;
+            mSettling = true;
+            mHoldingSettle = false;
+            mSettleHoldSec = 0f;
+            mZoom = 0.86f;
+            mLastFrameNs = 0L;
+        }
         setVisibility(View.VISIBLE);
+        setRenderMode(RENDERMODE_CONTINUOUSLY);
         onResume();
-        requestRender();
     }
 
     public void hideAndRelease() {
+        setRenderMode(RENDERMODE_WHEN_DIRTY);
         setVisibility(View.GONE);
         onPause();
-        recycleBitmaps(mPanelBitmaps);
-        mPanelBitmaps = null;
+        synchronized (mLock) {
+            mDragging = false;
+            mSettling = false;
+            mHoldingSettle = false;
+            mLastFrameNs = 0L;
+            recycleBitmaps(mPanelBitmaps);
+            mPanelBitmaps = null;
+        }
     }
 
     private static void recycleBitmaps(Bitmap[] bmps) {
@@ -113,40 +135,61 @@ public final class CarouselOverlayView extends GLSurfaceView implements GLSurfac
 
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
-            mDragging = true;
-            mSettling = false;
-            mVelDegPerSec = 0f;
+            synchronized (mLock) {
+                mDragging = true;
+                mSettling = false;
+                mHoldingSettle = false;
+                mSettleHoldSec = 0f;
+                mVelDegPerSec = 0f;
+                mLastFrameNs = 0L;
+            }
             mDownX = event.getX();
             mLastX = mDownX;
+            setRenderMode(RENDERMODE_CONTINUOUSLY);
             return true;
         } else if (action == MotionEvent.ACTION_MOVE) {
             float dx = event.getX() - mLastX;
             mLastX = event.getX();
-            mAngleDeg -= (dx / Math.max(1f, getWidth())) * 110f;
-            requestRender();
+            float deltaDeg = -(dx / Math.max(1f, getWidth())) * 110f;
+            synchronized (mLock) {
+                mAngleDeg += deltaDeg;
+            }
             return true;
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-            mDragging = false;
             mTracker.computeCurrentVelocity(1000);
             float vx = mTracker.getXVelocity();
             mTracker.recycle();
             mTracker = null;
             if (Math.abs(event.getX() - mDownX) < 12f && Math.abs(vx) < 150f) {
-                settleNow();
+                int page;
+                synchronized (mLock) {
+                    mDragging = false;
+                    mSettling = false;
+                    mHoldingSettle = false;
+                    mVelDegPerSec = 0f;
+                    page = (((Math.round(mAngleDeg / 72f)) % 5) + 5) % 5;
+                    mAngleDeg = page * 72f;
+                }
+                settleNow(page);
             } else {
-                mVelDegPerSec = -(vx / Math.max(1f, getWidth())) * 150f;
-                mSettling = true;
-                requestRender();
+                float vel = clampVel(-(vx / Math.max(1f, getWidth())) * 150f);
+                synchronized (mLock) {
+                    mDragging = false;
+                    mVelDegPerSec = vel;
+                    mSettling = true;
+                    mHoldingSettle = false;
+                    mSettleHoldSec = 0f;
+                    mLastFrameNs = 0L;
+                }
+                setRenderMode(RENDERMODE_CONTINUOUSLY);
             }
             return true;
         }
         return true;
     }
 
-    private void settleNow() {
-        final int page = (((Math.round(mAngleDeg / 72f)) % 5) + 5) % 5;
-        mAngleDeg = page * 72f;
-        mSettling = false;
+    private void settleNow(final int page) {
+        setRenderMode(RENDERMODE_WHEN_DIRTY);
         mUiHandler.post(new Runnable() {
             @Override
             public void run() {
@@ -159,16 +202,17 @@ public final class CarouselOverlayView extends GLSurfaceView implements GLSurfac
     public void onSurfaceCreated(GL10 gl, EGLConfig config) {
         gl.glClearColor(0.06f, 0.08f, 0.12f, 1.0f);
         gl.glEnable(GL10.GL_TEXTURE_2D);
-        gl.glEnable(GL10.GL_DEPTH_TEST);
-        gl.glEnable(GL10.GL_BLEND);
-        gl.glBlendFunc(GL10.GL_SRC_ALPHA, GL10.GL_ONE_MINUS_SRC_ALPHA);
+        gl.glDisable(GL10.GL_DEPTH_TEST);
+        gl.glDisable(GL10.GL_BLEND);
         gl.glGenTextures(5, mTexIds, 0);
         for (int i = 0; i < 5; i++) {
             gl.glBindTexture(GL10.GL_TEXTURE_2D, mTexIds[i]);
             gl.glTexParameterx(GL10.GL_TEXTURE_2D, GL10.GL_TEXTURE_MIN_FILTER, GL10.GL_LINEAR);
             gl.glTexParameterx(GL10.GL_TEXTURE_2D, GL10.GL_TEXTURE_MAG_FILTER, GL10.GL_LINEAR);
         }
-        mTexturesDirty = true;
+        synchronized (mLock) {
+            mTexturesDirty = true;
+        }
     }
 
     @Override
@@ -184,52 +228,93 @@ public final class CarouselOverlayView extends GLSurfaceView implements GLSurfac
     @Override
     public void onDrawFrame(GL10 gl) {
         long now = System.nanoTime();
-        float dt = Math.min(0.05f, Math.max(0.001f, (now - mLastFrameNs) / 1e9f));
-        mLastFrameNs = now;
+        float angle;
+        float zoom;
+        int settlePage = -1;
+        Bitmap[] uploadBmps = null;
 
-        if (!mDragging && mSettling) {
-            mAngleDeg += mVelDegPerSec * dt;
-            mVelDegPerSec *= (float) Math.pow(0.06, dt);
-            if (Math.abs(mVelDegPerSec) < 28f) {
-                float target = Math.round(mAngleDeg / 72f) * 72f;
-                float diff = target - mAngleDeg;
-                mAngleDeg += diff * Math.min(1f, dt * 10f);
-                if (Math.abs(diff) < 0.8f) {
-                    mAngleDeg = target;
-                    settleNow();
+        synchronized (mLock) {
+            float dt;
+            if (mLastFrameNs == 0L) {
+                dt = 0.016f;
+            } else {
+                dt = Math.min(0.05f, Math.max(0.001f, (now - mLastFrameNs) / 1e9f));
+            }
+            mLastFrameNs = now;
+
+            if (mZoom < 1f) {
+                mZoom += (1f - mZoom) * Math.min(1f, dt * 16f);
+                if (1f - mZoom < 0.005f) mZoom = 1f;
+            }
+
+            if (!mDragging && mSettling) {
+                if (mHoldingSettle) {
+                    mSettleHoldSec += dt;
+                    if (mSettleHoldSec >= 0.14f) {
+                        mSettling = false;
+                        mHoldingSettle = false;
+                        settlePage = (((Math.round(mAngleDeg / 72f)) % 5) + 5) % 5;
+                        mAngleDeg = settlePage * 72f;
+                    }
+                } else if (Math.abs(mVelDegPerSec) >= 55f) {
+                    mAngleDeg += mVelDegPerSec * dt;
+                    mVelDegPerSec *= (float) Math.pow(0.16, dt);
+                } else {
+                    float target = Math.round(mAngleDeg / 72f) * 72f;
+                    float diff = target - mAngleDeg;
+                    mVelDegPerSec += (diff * 45f - mVelDegPerSec * 13f) * dt;
+                    mAngleDeg += mVelDegPerSec * dt;
+                    diff = target - mAngleDeg;
+                    if (Math.abs(diff) < 0.3f && Math.abs(mVelDegPerSec) < 5f) {
+                        mAngleDeg = target;
+                        mVelDegPerSec = 0f;
+                        mHoldingSettle = true;
+                        mSettleHoldSec = 0f;
+                    }
                 }
             }
+
+            if (mTexturesDirty && mPanelBitmaps != null) {
+                uploadBmps = mPanelBitmaps;
+                mTexturesDirty = false;
+            }
+            angle = mAngleDeg;
+            zoom = mZoom;
         }
 
-        if (mTexturesDirty && mPanelBitmaps != null) {
-            Bitmap[] bmps = mPanelBitmaps;
-            for (int i = 0; i < 5 && i < bmps.length; i++) {
-                if (bmps[i] != null && !bmps[i].isRecycled()) {
+        if (settlePage >= 0) {
+            settleNow(settlePage);
+        }
+
+        if (uploadBmps != null) {
+            for (int i = 0; i < 5 && i < uploadBmps.length; i++) {
+                Bitmap b = uploadBmps[i];
+                if (b != null && !b.isRecycled()) {
                     gl.glBindTexture(GL10.GL_TEXTURE_2D, mTexIds[i]);
-                    GLUtils.texImage2D(GL10.GL_TEXTURE_2D, 0, bmps[i], 0);
+                    GLUtils.texImage2D(GL10.GL_TEXTURE_2D, 0, b, 0);
                 }
             }
-            mTexturesDirty = false;
         }
 
-        gl.glClear(GL10.GL_COLOR_BUFFER_BIT | GL10.GL_DEPTH_BUFFER_BIT);
+        gl.glClear(GL10.GL_COLOR_BUFFER_BIT);
         gl.glEnableClientState(GL10.GL_VERTEX_ARRAY);
         gl.glEnableClientState(GL10.GL_TEXTURE_COORD_ARRAY);
         gl.glVertexPointer(3, GL10.GL_FLOAT, 0, mVertBuf);
         gl.glTexCoordPointer(2, GL10.GL_FLOAT, 0, mTexBuf);
 
-        float radius = 1.55f;
+        float radius = 1.55f * zoom;
+        float zOff = -3.65f - (1f - zoom) * 1.4f;
         final float[] panelTheta = new float[5];
         final float[] panelX = new float[5];
         final float[] panelZ = new float[5];
         final float[] panelCos = new float[5];
         final int[] order = { 0, 1, 2, 3, 4 };
         for (int i = 0; i < 5; i++) {
-            float thetaDeg = ((i * 72f - mAngleDeg) % 360f + 540f) % 360f - 180f;
+            float thetaDeg = ((i * 72f - angle) % 360f + 540f) % 360f - 180f;
             double rad = Math.toRadians(thetaDeg);
             panelTheta[i] = thetaDeg;
             panelX[i] = (float) Math.sin(rad) * radius;
-            panelZ[i] = (float) Math.cos(rad) * radius - 3.65f;
+            panelZ[i] = (float) Math.cos(rad) * radius + zOff;
             panelCos[i] = (float) Math.cos(rad);
         }
         // Sort back-to-front by z ascending for clean painter's order
@@ -242,7 +327,6 @@ public final class CarouselOverlayView extends GLSurfaceView implements GLSurfac
                 }
             }
         }
-        gl.glDisable(GL10.GL_BLEND);
         for (int k = 0; k < 5; k++) {
             int i = order[k];
             gl.glLoadIdentity();
@@ -254,12 +338,8 @@ public final class CarouselOverlayView extends GLSurfaceView implements GLSurfac
             gl.glBindTexture(GL10.GL_TEXTURE_2D, mTexIds[i]);
             gl.glDrawArrays(GL10.GL_TRIANGLE_STRIP, 0, 4);
         }
-        gl.glEnable(GL10.GL_BLEND);
 
         gl.glDisableClientState(GL10.GL_VERTEX_ARRAY);
         gl.glDisableClientState(GL10.GL_TEXTURE_COORD_ARRAY);
-        if (mDragging || mSettling) {
-            requestRender();
-        }
     }
 }

@@ -815,6 +815,30 @@ GLuint N72OpCache::uploadCached(uint64_t key, int w, int h, const uint32_t* pixe
     if (key == 0 || !pixels || w <= 0 || h <= 0) {
         return 0;
     }
+    bool flushed = false;
+    for (Entry* prev = NULL, *cur = mHead; cur; ) {
+        if (cur->key == key) {
+            Entry* dup = cur;
+            cur = cur->next;
+            if (prev) {
+                prev->next = cur;
+            } else {
+                mHead = cur;
+            }
+            if (dup->tex) {
+                if (onBeforeDelete && !flushed) {
+                    onBeforeDelete(ctx);
+                    flushed = true;
+                }
+                glDeleteTextures(1, &dup->tex);
+            }
+            mBytesUsed -= dup->bytes;
+            free(dup);
+        } else {
+            prev = cur;
+            cur = cur->next;
+        }
+    }
     size_t bytes = (size_t)w * (size_t)h * 4u;
     evictIfNeeded(bytes, onBeforeDelete, ctx);
 
