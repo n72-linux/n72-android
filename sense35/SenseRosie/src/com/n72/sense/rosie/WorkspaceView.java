@@ -271,7 +271,7 @@ public final class WorkspaceView extends ViewGroup {
         iconBmp.recycle();
 
         android.graphics.Paint tp = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        tp.setTextSize(11.5f * d);
+        tp.setTextSize(11f * d);
         tp.setTextAlign(android.graphics.Paint.Align.CENTER);
         tp.setTypeface(android.graphics.Typeface.SANS_SERIF);
         float textW = tp.measureText(label);
@@ -281,13 +281,8 @@ public final class WorkspaceView extends ViewGroup {
         float pillL = (tileW - pillW) * 0.5f;
         android.graphics.RectF pillR = new android.graphics.RectF(pillL, pillTop, pillL + pillW, pillTop + pillH);
 
-        p.setColor(0xBC14181E);
+        p.setColor(0x960A0A0C);
         c.drawRoundRect(pillR, 8f * d, 8f * d, p);
-        p.setStyle(android.graphics.Paint.Style.STROKE);
-        p.setStrokeWidth(Math.max(1f, 0.8f * d));
-        p.setColor(0x38FFFFFF);
-        c.drawRoundRect(pillR, 8f * d, 8f * d, p);
-        p.setStyle(android.graphics.Paint.Style.FILL);
 
         android.graphics.Paint.FontMetrics fm = tp.getFontMetrics();
         float ty = pillTop + pillH * 0.5f - (fm.ascent + fm.descent) * 0.5f;

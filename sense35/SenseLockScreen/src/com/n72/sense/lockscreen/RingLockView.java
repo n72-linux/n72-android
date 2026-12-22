@@ -46,15 +46,15 @@ public final class RingLockView extends View {
     private static final int[] SHORTCUT_ICONS = {
         SenseIcons.ICON_MUSIC, SenseIcons.ICON_PHOTOS, SenseIcons.ICON_BROWSER, SenseIcons.ICON_SETTINGS
     };
-    // Stock item origins (screen px, 480-tall keyguard) and the 10px lift
+    // Stock item origins (screen px, 480-tall keyguard) placed on gentle arc above 158dp ring
     private static final float[] ITEM_X = { 11f, 91f, 170f, 250f };
-    private static final float[] ITEM_Y = { 341f, 334f, 334f, 341f };
-    private static final float ITEM_LIFT = 10f;
+    private static final float[] ITEM_Y = { 312f, 298f, 298f, 312f };
+    private static final float ITEM_LIFT = 0f;
     private static final float ITEM_W = 60f;
     private static final float ITEM_H = 74f;
     private static final float TRAY_TOP = 424f;
-    private static final float RING_OUTER = 66f;
-    private static final float RING_BAND = 20f;
+    private static final float RING_OUTER = 79f; // 158dp diameter brushed-aluminum ring
+    private static final float RING_BAND = 24f;
 
     private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint mTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -146,7 +146,7 @@ public final class RingLockView extends View {
 
         float sx = w / (320f * d);
         mRestRingX = w * 0.5f;
-        mRestRingY = h - 20f * d;
+        mRestRingY = h - 18f * d;
         mRingX = mRestRingX;
         mRingY = mRestRingY;
         for (int i = 0; i < 4; i++) {
@@ -293,30 +293,31 @@ public final class RingLockView extends View {
 
     private void renderBackdrop(Canvas c, int w, int h, float d) {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setShader(new LinearGradient(0, 0, w, h * 0.78f,
-            new int[] { 0xFF061E98, 0xFF0E42D8, 0xFF148C78, 0xFFE68C14, 0xFFD45210 },
-            new float[] { 0f, 0.34f, 0.56f, 0.82f, 1f }, Shader.TileMode.CLAMP));
+        // Full Sense 3.5 aurora gradient matching BokehBackgroundView
+        p.setShader(new LinearGradient(0f, 0f, w, h * 0.88f,
+            new int[] { 0xFF1638D8, 0xFF241A8C, 0xFF6B2496, 0xFF8A2E86, 0xFFE06C10, 0xFFF4A818 },
+            new float[] { 0f, 0.22f, 0.45f, 0.62f, 0.84f, 1f }, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, p);
-        p.setShader(new RadialGradient(w * 0.14f, h * 0.80f, w * 0.58f,
-            0xA0082498, 0x00082498, Shader.TileMode.CLAMP));
+        p.setShader(new RadialGradient(w * 0.86f, h * 0.14f, w * 0.46f,
+            0x70249C58, 0x00249C58, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, p);
-        p.setShader(new RadialGradient(w * 0.80f, h * 0.24f, w * 0.45f,
-            0x9080E020, 0x0080E020, Shader.TileMode.CLAMP));
+        p.setShader(new RadialGradient(w * 0.16f, h * 0.82f, w * 0.54f,
+            0x88122AA8, 0x00122AA8, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, p);
-        p.setShader(new RadialGradient(w * 0.86f, h * 0.78f, w * 0.46f,
-            0xB0F07010, 0x00F07010, Shader.TileMode.CLAMP));
+        p.setShader(new RadialGradient(w * 0.52f, h * 0.58f, Math.min(w, h) * 0.44f,
+            0x788A2E86, 0x008A2E86, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, p);
-        p.setShader(new RadialGradient(w * 0.56f, h * 0.74f, Math.min(w, h) * 0.38f,
-            0x88E03C78, 0x00E03C78, Shader.TileMode.CLAMP));
+        p.setShader(new RadialGradient(w * 0.86f, h * 0.78f, w * 0.44f,
+            0xA8E06C10, 0x00E06C10, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, p);
 
         float minDim = Math.min(w, h);
         float[][] discs = {
-            { 0.16f, 0.24f, 0.22f, 0x3860A8FF },
-            { 0.72f, 0.28f, 0.22f, 0x40FFC860 },
-            { 0.34f, 0.54f, 0.18f, 0x3460E8C8 },
-            { 0.64f, 0.60f, 0.17f, 0x3CFFA870 },
-            { 0.46f, 0.74f, 0.14f, 0x34FF78D0 },
+            { 0.16f, 0.24f, 0.22f, 0x4260A8FF },
+            { 0.72f, 0.28f, 0.22f, 0x46FFC860 },
+            { 0.34f, 0.54f, 0.18f, 0x3A90C8FF },
+            { 0.64f, 0.60f, 0.17f, 0x44FFA870 },
+            { 0.46f, 0.74f, 0.14f, 0x3CFF78D0 },
         };
         for (int i = 0; i < discs.length; i++) {
             float[] db = discs[i];
@@ -328,38 +329,48 @@ public final class RingLockView extends View {
         }
         p.setShader(null);
 
-        // lockscreen_navbar (320x56 at y=424): arcs sampled at x=0/80/160
+        // Smoked-glass curved lockscreen_navbar bottom arch (alpha=179 / 0xB3, 17px rise)
         float top = TRAY_TOP * d - mOffY;
-        Path rim = trayArc(w, top, 0f * d, 16f * d, h);
-        Path glass = trayArc(w, top, 5f * d, 23f * d, h);
-        Path base = trayArc(w, top, 32f * d, 44f * d, h);
+        Path rim = trayArc(w, top, 0f * d, 17f * d, h);
+        Path glass = trayArc(w, top, 3f * d, 20f * d, h);
+        Path base = trayArc(w, top, 28f * d, 42f * d, h);
 
-        p.setShader(new LinearGradient(0, top, 0, top + 23f * d,
-            0x5C1A1A1A, 0x54151515, Shader.TileMode.CLAMP));
+        p.setShader(new LinearGradient(0f, top, 0f, top + 20f * d,
+            0x70181818, 0x70121212, Shader.TileMode.CLAMP));
         c.drawPath(rim, p);
-        p.setShader(new LinearGradient(0, top + 5f * d, 0, top + 44f * d,
-            0xB38D8D8D, 0xB3555555, Shader.TileMode.CLAMP));
+        p.setShader(new LinearGradient(0f, top + 3f * d, 0f, top + 32f * d,
+            0xB3767676, 0xB3383838, Shader.TileMode.CLAMP));
         c.drawPath(glass, p);
-        p.setShader(new LinearGradient(0, top + 32f * d, 0, h,
-            0xB31F1F1F, 0xAB101010, Shader.TileMode.CLAMP));
+        p.setShader(new LinearGradient(0f, top + 28f * d, 0f, h,
+            0xB3202020, 0xB3101012, Shader.TileMode.CLAMP));
         c.drawPath(base, p);
         p.setShader(null);
 
-        // 1px #B0B0B0 lip along the glass edge
+        // 1px #C0C0C0 lip along the arch edge
         Path lip = new Path();
         int steps = 32;
         for (int i = 0; i <= steps; i++) {
             float x = w * i / (float) steps;
             float t = (x - w * 0.5f) / (w * 0.5f);
-            float y = top + 5.5f * d + 18f * d * t * t;
+            float y = top + 3.5f * d + 17f * d * t * t;
             if (i == 0) lip.moveTo(x, y);
             else lip.lineTo(x, y);
         }
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(Math.max(1f, d));
-        p.setColor(0xB3B0B0B0);
+        p.setColor(0xB3C0C0C0);
         c.drawPath(lip, p);
         p.setStyle(Paint.Style.FILL);
+
+        // Subtle hint above the icons
+        mTextPaint.setShader(null);
+        mTextPaint.setTypeface(Typeface.DEFAULT);
+        mTextPaint.setTextAlign(Paint.Align.CENTER);
+        mTextPaint.setTextSize(11.5f * d);
+        mTextPaint.setColor(0xD8F2F2F2);
+        mTextPaint.setShadowLayer(1.2f, 0f, 1f * d, 0xCC000000);
+        c.drawText("Drag ring up to unlock", w * 0.5f, (268f * d) - mOffY, mTextPaint);
+        mTextPaint.setShadowLayer(0f, 0f, 0f, 0);
     }
 
     /** Area under a parabola dipping from topOff (centre) to edgeOff (sides). */
@@ -405,35 +416,35 @@ public final class RingLockView extends View {
         p.setColor(armed ? 0x40274006 : 0x30000000);
         c.drawCircle(cx, cy, innerR, p);
 
-        // conical brushed bezel: bright crown, dark flanks, second highlight at ~4 o'clock
+        // Brushed-aluminum conical bezel: bright top/bottom specular (#EBEBEB->#D0D0D0), dark gunmetal flanks (#4A4A4A->#666666)
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(band);
         int[] cols = armed
-            ? new int[] { 0xFF9CD43A, 0xFF4E7C08, 0xFFB8EC60, 0xFFE6FFC0, 0xFFB8EC60, 0xFF4E7C08, 0xFF9CD43A }
-            : new int[] { 0xFFB4B8BE, 0xFF5A5F66, 0xFFC8CCD2, 0xFFFAFBFC, 0xFFC8CCD2, 0xFF5A5F66, 0xFFB4B8BE };
-        // SweepGradient starts at 3 o'clock; 0.75 == 12 o'clock (crown highlight)
+            ? new int[] { 0xFF537C08, 0xFFB8EC60, 0xFFE6FFC0, 0xFFB8EC60, 0xFF4E7C08, 0xFFB8EC60, 0xFFDDFFAA, 0xFF537C08 }
+            : new int[] { 0xFF4A4A4A, 0xFF666666, 0xFFD0D0D0, 0xFFEBEBEB, 0xFF666666, 0xFF4A4A4A, 0xFFEBEBEB, 0xFF4A4A4A };
+        // SweepGradient starts at 3 o'clock (0.0), 6 o'clock (0.25), 9 o'clock (0.50), 12 o'clock (0.75)
         p.setShader(new SweepGradient(cx, cy, cols,
-            new float[] { 0f, 0.25f, 0.62f, 0.75f, 0.88f, 0.98f, 1f }));
+            new float[] { 0f, 0.14f, 0.25f, 0.32f, 0.50f, 0.64f, 0.75f, 1f }));
         c.drawCircle(cx, cy, outerR - band * 0.5f, p);
         p.setShader(null);
 
-        // fine concentric brushing
+        // fine concentric lathe lines
         p.setStrokeWidth(Math.max(1f, 0.6f * d));
-        for (int i = 1; i < 6; i++) {
-            p.setColor((i & 1) == 0 ? 0x18FFFFFF : 0x14000000);
-            c.drawCircle(cx, cy, innerR + band * i / 6f, p);
+        for (int i = 1; i < 8; i++) {
+            p.setColor((i & 1) == 0 ? 0x1AFFFFFF : 0x18000000);
+            c.drawCircle(cx, cy, innerR + band * i / 8f, p);
         }
 
-        // inner dark groove + crisp inner catch-light, outer rim
-        p.setStrokeWidth(Math.max(2f, 3f * d));
-        p.setColor(0xFF383C42);
-        c.drawCircle(cx, cy, innerR + 1f * d, p);
+        // 5dp #282828 inner bevel + 1px #E0E0E0 inner lip + crisp outer rim
+        p.setStrokeWidth(Math.max(3f, 5f * d));
+        p.setColor(armed ? 0xFF2E4A04 : 0xFF282828);
+        c.drawCircle(cx, cy, innerR + 2.5f * d, p);
         p.setStrokeWidth(Math.max(1f, 1f * d));
-        p.setColor(armed ? 0xFFE4FFAA : 0xE6FFFFFF);
+        p.setColor(armed ? 0xFFE4FFAA : 0xFFE0E0E0);
         c.drawCircle(cx, cy, innerR - 0.5f * d, p);
         p.setColor(armed ? 0xCC2E4A04 : 0xCC202326);
         c.drawCircle(cx, cy, outerR, p);
-        p.setColor(armed ? 0x88E4FFAA : 0x66FFFFFF);
+        p.setColor(armed ? 0x88E4FFAA : 0x70FFFFFF);
         c.drawCircle(cx, cy, outerR - 1.2f * d, p);
         return bmp;
     }
@@ -515,7 +526,8 @@ public final class RingLockView extends View {
         int w = getWidth();
         if (w <= 0) return;
         float d = getResources().getDisplayMetrics().density;
-        int bh = Math.round(120f * d);
+        float sx = w / 320f;
+        int bh = Math.round(240f * d);
         if (mTimeBmp == null || mTimeBmp.isRecycled() || mTimeW != w) {
             if (mTimeBmp != null) mTimeBmp.recycle();
             mTimeBmp = Bitmap.createBitmap(w, bh, Bitmap.Config.ARGB_8888);
@@ -524,52 +536,167 @@ public final class RingLockView extends View {
             mTimeBmp.eraseColor(0);
         }
         Canvas c = new Canvas(mTimeBmp);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         boolean is24 = DateFormat.is24HourFormat(getContext());
         int hr = is24 ? mCal.get(Calendar.HOUR_OF_DAY) : mCal.get(Calendar.HOUR);
         if (!is24 && hr == 0) hr = 12;
-        String time = (is24 && hr < 10 ? "0" : "") + hr + ":" + (mCal.get(Calendar.MINUTE) < 10 ? "0" : "")
-                + mCal.get(Calendar.MINUTE);
+        String hourStr = (is24 && hr < 10 ? "0" : "") + hr;
+        String minStr = (mCal.get(Calendar.MINUTE) < 10 ? "0" : "") + mCal.get(Calendar.MINUTE);
         String ampm = is24 ? "" : (mCal.get(Calendar.AM_PM) == Calendar.AM ? "AM" : "PM");
         String date = mDateFmt.format(mCal.getTime());
 
-        float cx = w * 0.5f;
-        float y0 = -mOffY; // stock time_status sits at keyguard y=0
+        // Neutral smoked-glass backing card behind the 110x122 flip clock + date/weather strip
+        float baseLeft = Math.round(10f * sx);
+        float baseRight = Math.round(309f * sx);
+        float baseTop = Math.max(46f * d - mOffY, 26f * d);
+        float baseBot = Math.min(bh - 8f * d, baseTop + 162f * d);
+        float hrR = 10f * d;
 
-        mTextPaint.setTypeface(Typeface.DEFAULT);
-        mTextPaint.setTextAlign(Paint.Align.CENTER);
-        mTextPaint.setColor(0xFFFFFFFF);
-        mTextPaint.setShadowLayer(1f, 1f * d, 1f * d, 0xFF000000);
+        p.setColor(0x52000000);
+        c.drawRoundRect(new RectF(baseLeft, baseTop + 3f * d, baseRight, baseBot + 4f * d), hrR, hrR, p);
 
-        // carrier (14sp, marginTop 35px)
-        mTextPaint.setTextSize(14f * d);
-        Paint.FontMetrics fm = mTextPaint.getFontMetrics();
-        float carrierTop = y0 + 35f * d;
-        c.drawText("iPod touch", cx, carrierTop - fm.top, mTextPaint);
-        float carrierBottom = carrierTop + (fm.bottom - fm.top) + 2f * d;
+        RectF housing = new RectF(baseLeft, baseTop, baseRight, baseBot);
+        Path hp = new Path();
+        hp.addRoundRect(housing, hrR, hrR, Path.Direction.CW);
+        c.save();
+        c.clipPath(hp);
+        float shelfY = baseTop + (baseBot - baseTop) * 0.42f;
+        p.setColor(0xFFFFFFFF);
+        p.setShader(new LinearGradient(0f, baseTop, 0f, shelfY,
+            0xB3858585, 0xB3393939, Shader.TileMode.CLAMP));
+        c.drawRect(baseLeft, baseTop, baseRight, shelfY, p);
+        p.setShader(new LinearGradient(0f, shelfY, 0f, baseBot,
+            0xB3232323, 0xB31A1A1A, Shader.TileMode.CLAMP));
+        c.drawRect(baseLeft, shelfY, baseRight, baseBot, p);
+        p.setShader(new RadialGradient(w * 0.50f, baseBot - 8f * d, (baseRight - baseLeft) * 0.45f,
+            0xB34D4D4D, 0x004D4D4D, Shader.TileMode.CLAMP));
+        c.drawRect(baseLeft, shelfY - 12f * d, baseRight, baseBot, p);
+        p.setShader(null);
+        p.setColor(0xB3D4D4D4);
+        c.drawRect(baseLeft, baseTop, baseRight, baseTop + Math.max(1f, 1.2f * d), p);
+        c.restore();
 
-        // time (48sp, marginTop -17px) with AM/PM (20sp) to its right
-        mTextPaint.setTextSize(48f * d);
-        fm = mTextPaint.getFontMetrics();
-        float timeTop = carrierBottom - 17f * d;
-        float timeBase = timeTop - fm.top;
-        float timeW = mTextPaint.measureText(time);
-        // Stock: time is centerHorizontal, AM/PM hangs toRightOf it
-        float timeLeft = cx - timeW * 0.5f;
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(1f, 1f * d));
+        p.setColor(0x70000000);
+        c.drawRoundRect(new RectF(baseLeft + 0.5f, baseTop + 0.5f, baseRight - 0.5f, baseBot - 0.5f), hrR, hrR, p);
+        p.setStyle(Paint.Style.FILL);
+
+        // Portrait 3-leaf stacked flip cards (110x122)
+        float cardW = 110f * sx;
+        float cardH = 122f * d;
+        float cardTop = Math.max(4f * d, baseTop - 13f * d);
+        drawLockFlipCard(c, p, 37f * sx, cardTop, cardW, cardH, hourStr, ampm, d);
+        drawLockFlipCard(c, p, 172f * sx, cardTop, cardW, cardH, minStr, "", d);
+
+        // Subtle carrier / date strip inside lower tray of housing
+        float infoY = cardTop + cardH + 22f * d;
+        mTextPaint.setShader(null);
+        mTextPaint.setTypeface(Typeface.SANS_SERIF);
+        mTextPaint.setTextScaleX(1f);
+        mTextPaint.setShadowLayer(1.2f, 0f, 1f * d, 0xDD000000);
+
         mTextPaint.setTextAlign(Paint.Align.LEFT);
-        c.drawText(time, timeLeft, timeBase, mTextPaint);
-        if (ampm.length() > 0) {
-            mTextPaint.setTextSize(20f * d);
-            Paint.FontMetrics afm = mTextPaint.getFontMetrics();
-            c.drawText(ampm, timeLeft + timeW + 4f * d, timeTop + 18f * d - afm.top, mTextPaint);
-        }
-        float timeBottom = timeTop + (fm.bottom - fm.top) + 2f * d;
+        mTextPaint.setColor(0xFFF6F8FA);
+        mTextPaint.setTextSize(12.5f * d);
+        c.drawText("iPod touch", baseLeft + 12f * d, infoY - 3f * d, mTextPaint);
+        mTextPaint.setColor(0xFFC8CDD4);
+        mTextPaint.setTextSize(10f * d);
+        c.drawText("Wi-Fi", baseLeft + 12f * d, infoY + 11f * d, mTextPaint);
 
-        // date (14sp, marginTop -11px)
-        mTextPaint.setTextAlign(Paint.Align.CENTER);
-        mTextPaint.setTextSize(14f * d);
-        fm = mTextPaint.getFontMetrics();
-        c.drawText(date, cx, timeBottom - 11f * d - fm.top, mTextPaint);
+        mTextPaint.setTextAlign(Paint.Align.RIGHT);
+        mTextPaint.setColor(0xFFE6EAEE);
+        mTextPaint.setTextSize(11f * d);
+        c.drawText(date, baseRight - 12f * d, infoY + 4f * d, mTextPaint);
         mTextPaint.setShadowLayer(0f, 0f, 0f, 0);
+    }
+
+    private void drawLockFlipCard(Canvas c, Paint p, float x, float y, float w, float h,
+                                  String text, String tag, float d) {
+        float r = 7f * d;
+        p.setShader(null);
+        p.setStyle(Paint.Style.FILL);
+        // Drop shadow + 3 staggered leaf edges top and bottom
+        p.setColor(0x5A000000);
+        c.drawRoundRect(new RectF(x + 1f * d, y + 6f * d, x + w + 1f * d, y + h + 7f * d), r, r, p);
+        p.setColor(0xFF9EA2A8);
+        c.drawRoundRect(new RectF(x, y + 3.6f * d, x + w, y + h + 4.2f * d), r, r, p);
+        p.setColor(0xFFBFC3C8);
+        c.drawRoundRect(new RectF(x, y + 1.8f * d, x + w, y + h + 2.2f * d), r, r, p);
+        p.setColor(0xFFDCDFE3);
+        c.drawRoundRect(new RectF(x, y - 2.6f * d, x + w, y + h + 0.6f * d), r, r, p);
+        p.setColor(0xFFCACDD2);
+        c.drawRoundRect(new RectF(x, y - 1.3f * d, x + w, y + h), r, r, p);
+
+        mRect.set(x, y, x + w, y + h);
+        c.save();
+        c.clipRect(x - 1f, y - 1f, x + w + 1f, y + h * 0.5f - 0.5f * d);
+        p.setColor(0xFFFFFFFF);
+        p.setShader(new LinearGradient(0f, y, 0f, y + h * 0.5f,
+            0xFFFFFFFF, 0xFFDADADA, Shader.TileMode.CLAMP));
+        c.drawRoundRect(mRect, r, r, p);
+        p.setShader(null);
+        c.restore();
+
+        c.save();
+        c.clipRect(x - 1f, y + h * 0.5f + 0.5f * d, x + w + 1f, y + h + 1f);
+        p.setColor(0xFFFFFFFF);
+        p.setShader(new LinearGradient(0f, y + h * 0.5f, 0f, y + h,
+            new int[] { 0xFFFFFFFF, 0xFFF2F2F2, 0xFFD8D8D8 },
+            new float[] { 0f, 0.58f, 1f }, Shader.TileMode.CLAMP));
+        c.drawRoundRect(mRect, r, r, p);
+        p.setShader(null);
+        c.restore();
+
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(1f, 1f * d));
+        p.setColor(0xFF909090);
+        c.drawRoundRect(mRect, r, r, p);
+        p.setStyle(Paint.Style.FILL);
+
+        // Two-zone split-metal bold condensed digits
+        float fontSz = h * 0.98f;
+        mTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
+        mTextPaint.setTextScaleX(0.78f);
+        mTextPaint.setTextSize(fontSz);
+        mTextPaint.setTextAlign(Paint.Align.CENTER);
+        float cx = x + w * 0.5f;
+        float baseline = y + h * 0.50f + 0.357f * fontSz;
+
+        c.save();
+        c.clipRect(x, y, x + w, y + h * 0.5f - 0.5f * d);
+        mTextPaint.setColor(0xFFFFFFFF);
+        mTextPaint.setShader(new LinearGradient(0f, y + h * 0.08f, 0f, y + h * 0.5f,
+            new int[] { 0xFF7A7A7A, 0xFF222222, 0xFF000000 },
+            new float[] { 0f, 0.55f, 1f }, Shader.TileMode.CLAMP));
+        c.drawText(text, cx, baseline, mTextPaint);
+        mTextPaint.setShader(null);
+        c.restore();
+
+        c.save();
+        c.clipRect(x, y + h * 0.5f + 0.5f * d, x + w, y + h);
+        mTextPaint.setColor(0xFFFFFFFF);
+        mTextPaint.setShader(new LinearGradient(0f, y + h * 0.5f, 0f, y + h * 0.92f,
+            new int[] { 0xFF787878, 0xFF3A3A3A, 0xFF000000 },
+            new float[] { 0f, 0.42f, 1f }, Shader.TileMode.CLAMP));
+        c.drawText(text, cx, baseline, mTextPaint);
+        mTextPaint.setShader(null);
+        c.restore();
+
+        mTextPaint.setTextScaleX(1f);
+        if (tag.length() > 0) {
+            mTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
+            mTextPaint.setTextSize(9.5f * d);
+            mTextPaint.setTextAlign(Paint.Align.LEFT);
+            mTextPaint.setColor(0xFF141414);
+            c.drawText(tag, x + 6f * d, y + h - 7f * d, mTextPaint);
+        }
+
+        // Crisp 1px #8E8E8E fold crease + subtle white lower highlight
+        p.setColor(0xFF8E8E8E);
+        c.drawRect(x + 1f, y + h * 0.5f - 0.5f * d, x + w - 1f, y + h * 0.5f + 0.45f * d, p);
+        p.setColor(0xC8FFFFFF);
+        c.drawRect(x + 1f, y + h * 0.5f + 0.45f * d, x + w - 1f, y + h * 0.5f + 1.0f * d, p);
     }
 }

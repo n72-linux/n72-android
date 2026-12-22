@@ -1,69 +1,71 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Clean-room Sense 3.5 shade handlebar (measured shade_handlebar, 30px tall):
-     brushed light-silver body #F4F4F4 -> #BCBCBC, 1px #919191 top rim,
-     #D0D0D0 lower lip over a #373737/black base, three etched grip ridges
-     (dark groove + light catch-light) centred on the bar. -->
+<!-- Clean-room Full HTC Sense 3.5 glossy two-tone piano-black shade close bar:
+     1px #000000 top, 1px #797979 specular, #3E3E3E->#1E1E1E upper half,
+     hard break to #000000 lower half, recessed metallic center nub & dot grips. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Base lower glossy black -->
     <item>
         <shape android:shape="rectangle">
             <solid android:color="#ff000000" />
         </shape>
     </item>
-    <item android:bottom="1px">
-        <shape android:shape="rectangle">
-            <solid android:color="#ff373737" />
-        </shape>
-    </item>
-    <item android:bottom="2px">
-        <shape android:shape="rectangle">
-            <solid android:color="#ff919191" />
-        </shape>
-    </item>
-    <item android:top="1px" android:bottom="2px">
+    <!-- Upper half glossy charcoal-silver (#3E3E3E -> #1E1E1E) -->
+    <item android:top="2px" android:bottom="15dp">
         <shape android:shape="rectangle">
             <gradient
-                android:startColor="#fff4f4f4"
-                android:centerColor="#ffd2d2d2"
-                android:endColor="#ffbcbcbc"
+                android:startColor="#ff3e3e3e"
+                android:endColor="#ff1e1e1e"
                 android:angle="270" />
         </shape>
     </item>
-    <item android:top="27dp" android:bottom="2px">
+    <!-- 1px #797979 specular highlight rim directly below 1px #000000 top edge -->
+    <item android:top="1px" android:bottom="28dp">
         <shape android:shape="rectangle">
-            <solid android:color="#ffd0d0d0" />
+            <solid android:color="#ff797979" />
         </shape>
     </item>
-    <!-- Grip ridge 1 -->
-    <item android:left="138dp" android:right="138dp" android:top="10dp" android:bottom="19dp">
+    <!-- Subtle bottom hairline edge -->
+    <item android:top="28dp">
         <shape android:shape="rectangle">
-            <solid android:color="#ff828282" />
+            <solid android:color="#ff1a1c1e" />
         </shape>
     </item>
-    <item android:left="138dp" android:right="138dp" android:top="11dp" android:bottom="18dp">
+    <!-- Recessed metallic center nub (dark recess + light inner pill) -->
+    <item android:left="132dp" android:right="132dp" android:top="12dp" android:bottom="12dp">
         <shape android:shape="rectangle">
-            <solid android:color="#ffeeeeee" />
+            <corners android:radius="3dp" />
+            <solid android:color="#ff080808" />
         </shape>
     </item>
-    <!-- Grip ridge 2 -->
-    <item android:left="138dp" android:right="138dp" android:top="15dp" android:bottom="14dp">
+    <item android:left="133dp" android:right="133dp" android:top="13dp" android:bottom="13dp">
         <shape android:shape="rectangle">
-            <solid android:color="#ff777777" />
+            <corners android:radius="2dp" />
+            <gradient
+                android:startColor="#ff8a8e92"
+                android:endColor="#ff464a4e"
+                android:angle="270" />
         </shape>
     </item>
-    <item android:left="138dp" android:right="138dp" android:top="16dp" android:bottom="13dp">
-        <shape android:shape="rectangle">
-            <solid android:color="#ffe2e2e2" />
+    <!-- Left recessed metallic dot grip -->
+    <item android:left="112dp" android:right="204dp" android:top="13dp" android:bottom="13dp">
+        <shape android:shape="oval">
+            <solid android:color="#ff6e7276" />
         </shape>
     </item>
-    <!-- Grip ridge 3 -->
-    <item android:left="138dp" android:right="138dp" android:top="20dp" android:bottom="9dp">
-        <shape android:shape="rectangle">
-            <solid android:color="#ff6c6c6c" />
+    <item android:left="120dp" android:right="196dp" android:top="13dp" android:bottom="13dp">
+        <shape android:shape="oval">
+            <solid android:color="#ff6e7276" />
         </shape>
     </item>
-    <item android:left="138dp" android:right="138dp" android:top="21dp" android:bottom="8dp">
-        <shape android:shape="rectangle">
-            <solid android:color="#ffd6d6d6" />
+    <!-- Right recessed metallic dot grip -->
+    <item android:left="196dp" android:right="120dp" android:top="13dp" android:bottom="13dp">
+        <shape android:shape="oval">
+            <solid android:color="#ff6e7276" />
+        </shape>
+    </item>
+    <item android:left="204dp" android:right="112dp" android:top="13dp" android:bottom="13dp">
+        <shape android:shape="oval">
+            <solid android:color="#ff6e7276" />
         </shape>
     </item>
 </layer-list>

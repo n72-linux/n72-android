@@ -1,14 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Clean-room Sense 3.5 opaque brushed-grey shade backdrop (measured shade_bg column:
-     #616161 -> #7A7A7A peak -> #505050 -> #6B6B6B). Opaque so the MBX Lite
-     compositor never blends the workspace through the expanded shade. -->
+<!-- Clean-room Full HTC Sense 3.5 opaque dark charcoal notification shade backdrop.
+     Opaque so the MBX Lite compositor never blends the workspace behind the shade. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
             <gradient
-                android:startColor="#ff616161"
-                android:centerColor="#ff787878"
-                android:endColor="#ff535353"
+                android:startColor="#ff181a1d"
+                android:endColor="#ff121417"
                 android:angle="270" />
         </shape>
     </item>

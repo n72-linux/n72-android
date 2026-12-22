@@ -35,6 +35,7 @@ public final class RosieActivity extends Activity {
     private static final String KEY_THEME = "theme";
     private static final String KEY_SOFT_NAV = "soft_nav";
 
+    private FrameLayout mRoot;
     private BokehBackgroundView mBokeh;
     private WorkspaceView mWorkspace;
     private RosieDockView mDock;
@@ -63,12 +64,12 @@ public final class RosieActivity extends Activity {
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         float d = getResources().getDisplayMetrics().density;
 
-        FrameLayout root = new FrameLayout(this);
+        mRoot = new FrameLayout(this);
 
         // 1. Animated Sense Bokeh backdrop
         mBokeh = new BokehBackgroundView(this);
         mBokeh.setTheme(sp.getInt(KEY_THEME, BokehBackgroundView.THEME_SPECTRUM));
-        root.addView(mBokeh, new FrameLayout.LayoutParams(
+        mRoot.addView(mBokeh, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // 2. Main Home Chrome (Workspace + Page Dots + Curved Rosie Dock)
@@ -109,7 +110,7 @@ public final class RosieActivity extends Activity {
         homeLayer.addView(mWorkspace, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Sense 3.5 button bar (stock button_bar_height = 56px; hosts the curved page thumb)
+        // Sense 3.5 curved 3-button glass arch dock (48dp arch + 6dp rail headroom)
         mDock = new RosieDockView(this);
         mDock.setListener(new RosieDockView.Listener() {
             @Override public void onAppsClicked() { openDrawer(); }
@@ -117,7 +118,7 @@ public final class RosieActivity extends Activity {
             @Override public void onPersonalizeClicked() { showPersonalizeDialog(); }
         });
         homeLayer.addView(mDock, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, (int) (56 * d)));
+            ViewGroup.LayoutParams.MATCH_PARENT, (int) (54 * d)));
 
         // Optional compact Soft Back/Menu pill for single-button convenience
         mSoftNavBar = new LinearLayout(this);
@@ -143,7 +144,7 @@ public final class RosieActivity extends Activity {
         homeLayer.addView(mSoftNavBar, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        root.addView(homeLayer, new FrameLayout.LayoutParams(
+        mRoot.addView(homeLayer, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // 3. Sense Leap Overview overlay
@@ -159,36 +160,26 @@ public final class RosieActivity extends Activity {
             }
         });
         mLeap.setVisibility(View.GONE);
-        root.addView(mLeap, new FrameLayout.LayoutParams(
+        mRoot.addView(mLeap, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // 4. GLES 1.1 3D Spinning Carousel overlay
-        mCarousel = new CarouselOverlayView(this, new CarouselOverlayView.Callback() {
-            @Override
-            public void onCarouselSettled(int pageIndex) {
-                mCarousel.hideAndRelease();
-                mWorkspace.jumpToPageImmediate(pageIndex);
-            }
-        });
-        mCarousel.setVisibility(View.GONE);
-        root.addView(mCarousel, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        // 5. Sense App Drawer overlay
+        // 4. Sense App Drawer overlay (CarouselOverlayView is created lazily so its SurfaceView
+        // does not force RosieActivity's window format from opaque RGBX_8888 to alpha=8.)
         mDrawer = new AppDrawerView(this, new AppDrawerView.Listener() {
             @Override public void onAppLaunched() { mDrawer.setVisibility(View.GONE); }
             @Override public void onCloseDrawer() { mDrawer.setVisibility(View.GONE); }
         });
         mDrawer.setVisibility(View.GONE);
-        root.addView(mDrawer, new FrameLayout.LayoutParams(
+        mRoot.addView(mDrawer, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        setContentView(root);
+        setContentView(mRoot);
         registerReceiver(mMusicReceiver, new IntentFilter("com.n72.sense.music.META_CHANGED"));
     }
 
     @Override
     protected void onDestroy() {
+        dismissCarousel();
         super.onDestroy();
         try { unregisterReceiver(mMusicReceiver); } catch (Exception ignored) {}
     }
@@ -206,8 +197,8 @@ public final class RosieActivity extends Activity {
             mDrawer.setVisibility(View.GONE);
             return;
         }
-        if (mCarousel.getVisibility() == View.VISIBLE) {
-            mCarousel.hideAndRelease();
+        if (mCarousel != null) {
+            dismissCarousel();
             return;
         }
         if (mLeap.getVisibility() == View.VISIBLE) {
@@ -225,8 +216,8 @@ public final class RosieActivity extends Activity {
     public void onBackPressed() {
         if (mDrawer.getVisibility() == View.VISIBLE) {
             mDrawer.setVisibility(View.GONE);
-        } else if (mCarousel.getVisibility() == View.VISIBLE) {
-            mCarousel.hideAndRelease();
+        } else if (mCarousel != null) {
+            dismissCarousel();
         } else if (mLeap.getVisibility() == View.VISIBLE) {
             mLeap.hideAndRelease();
         } else if (mWorkspace.getCurrentPage() != 2) {
@@ -265,7 +256,26 @@ public final class RosieActivity extends Activity {
 
     private void openCarousel(float velDeg) {
         Bitmap[] tex = mWorkspace.capturePanelThumbnails(256, 512);
+        if (mCarousel == null) {
+            mCarousel = new CarouselOverlayView(this, new CarouselOverlayView.Callback() {
+                @Override
+                public void onCarouselSettled(int pageIndex) {
+                    dismissCarousel();
+                    mWorkspace.jumpToPageImmediate(pageIndex);
+                }
+            });
+            mRoot.addView(mCarousel, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
         mCarousel.showWithPanels(tex, mWorkspace.getCurrentPage(), velDeg);
+    }
+
+    private void dismissCarousel() {
+        if (mCarousel != null) {
+            mCarousel.hideAndRelease();
+            if (mRoot != null) mRoot.removeView(mCarousel);
+            mCarousel = null;
+        }
     }
 
     private void launchSenseMusic() {

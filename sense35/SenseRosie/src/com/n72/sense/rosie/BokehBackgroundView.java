@@ -98,29 +98,29 @@ public final class BokehBackgroundView extends View {
                 new int[] { 0xFF062A20, 0xFF0E6844, 0xFF5FA820, 0xFF082E22 },
                 new float[] { 0f, 0.35f, 0.72f, 1f }, Shader.TileMode.CLAMP));
         } else {
-            // Exact HTC EVO 4G spatial spectrum: deep cobalt left -> cyan-emerald upper-mid -> fiery amber right
-            p.setShader(new LinearGradient(0, 0, pw, h * 0.78f,
-                new int[] { 0xFF061E98, 0xFF0E42D8, 0xFF148C78, 0xFFE68C14, 0xFFD45210 },
-                new float[] { 0f, 0.34f, 0.56f, 0.82f, 1f }, Shader.TileMode.CLAMP));
+            // Full HTC Sense 3.5 aurora spectrum: cobalt -> indigo -> violet -> magenta -> tangerine -> gold
+            p.setShader(new LinearGradient(0f, 0f, pw, h * 0.88f,
+                new int[] { 0xFF1638D8, 0xFF241A8C, 0xFF6B2496, 0xFF8A2E86, 0xFFE06C10, 0xFFF4A818 },
+                new float[] { 0f, 0.22f, 0.45f, 0.62f, 0.84f, 1f }, Shader.TileMode.CLAMP));
         }
         c.drawRect(0, 0, pw, h, p);
 
         if (mTheme == THEME_SPECTRUM) {
-            // Lower-left deep royal cobalt anchor (keeps bottom-left icons over rich blue)
-            p.setShader(new RadialGradient(pw * 0.14f, h * 0.80f, pw * 0.56f,
-                0xA0082498, 0x00082498, Shader.TileMode.CLAMP));
+            // Subtle top-right teal wash
+            p.setShader(new RadialGradient(pw * 0.86f, h * 0.14f, pw * 0.44f,
+                0x70249C58, 0x00249C58, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, pw, h, p);
-            // Upper-right emerald/lime sweep
-            p.setShader(new RadialGradient(pw * 0.80f, h * 0.24f, pw * 0.42f,
-                0x9080E020, 0x0080E020, Shader.TileMode.CLAMP));
+            // Lower-left deep royal cobalt anchor
+            p.setShader(new RadialGradient(pw * 0.16f, h * 0.82f, pw * 0.54f,
+                0x88122AA8, 0x00122AA8, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, pw, h, p);
+            // Luminous violet-magenta mid bloom
+            p.setShader(new RadialGradient(pw * 0.52f, h * 0.58f, Math.min(w, h) * 0.44f,
+                0x788A2E86, 0x008A2E86, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, pw, h, p);
             // Lower-right fiery tangerine glow
-            p.setShader(new RadialGradient(pw * 0.86f, h * 0.78f, pw * 0.44f,
-                0xB0F07010, 0x00F07010, Shader.TileMode.CLAMP));
-            c.drawRect(0, 0, pw, h, p);
-            // Signature rose-coral/magenta optical bloom behind lower-mid shortcuts
-            p.setShader(new RadialGradient(pw * 0.56f, h * 0.74f, Math.min(w, h) * 0.38f,
-                0x88E03C78, 0x00E03C78, Shader.TileMode.CLAMP));
+            p.setShader(new RadialGradient(pw * 0.86f, h * 0.78f, pw * 0.42f,
+                0xA8E06C10, 0x00E06C10, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, pw, h, p);
         }
 
@@ -147,12 +147,12 @@ public final class BokehBackgroundView extends View {
         }
 
         float[][] edgeRings = {
-            { 0.18f, 0.22f, 0.16f, 0x3688CCFF },
-            { 0.44f, 0.32f, 0.19f, 0x32A8F078 },
-            { 0.72f, 0.26f, 0.17f, 0x36FFC460 },
-            { 0.32f, 0.64f, 0.14f, 0x3270B8FF },
-            { 0.60f, 0.72f, 0.15f, 0x36FFA860 },
-            { 0.46f, 0.78f, 0.11f, 0x32FF78C0 },
+            { 0.18f, 0.22f, 0.16f, 0x4C88CCFF },
+            { 0.44f, 0.32f, 0.19f, 0x46B8E8FF },
+            { 0.72f, 0.26f, 0.17f, 0x4CFFD078 },
+            { 0.32f, 0.64f, 0.14f, 0x44A0B0FF },
+            { 0.60f, 0.72f, 0.15f, 0x4CFFB068 },
+            { 0.46f, 0.78f, 0.11f, 0x48FF88CC },
         };
         for (int i = 0; i < edgeRings.length; i++) {
             float[] er = edgeRings[i];
