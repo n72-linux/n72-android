@@ -85,6 +85,7 @@ on init
 
 on boot
     ifup lo
+    ifup usb0
     hostname localhost
     domainname localdomain
 
@@ -109,6 +110,7 @@ on boot
     setprop dalvik.vm.heapgrowthlimit 16m
     setprop persist.sys.usb.config none
     setprop service.adb.tcp.port 5555
+    setprop persist.adb.tcp.port 5555
     setprop persist.service.adb.enable 1
     setprop ro.radio.noril yes
     setprop ro.carrier wifi-only
