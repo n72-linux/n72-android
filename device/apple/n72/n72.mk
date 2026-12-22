@@ -37,6 +37,8 @@ PRODUCT_PACKAGES += \
     acoustics.default \
     alsa_amixer \
     alsa_aplay \
+    wpa_supplicant \
+    wpa_cli \
     SenseRosie \
     SenseLockScreen \
     SenseMusic
@@ -52,7 +54,9 @@ PRODUCT_COPY_FILES += \
     device/apple/n72/prebuilt/Apple_Zephyr2_multi-touch.idc:system/usr/idc/Apple_Zephyr2_multi-touch.idc \
     device/apple/n72/prebuilt/egl.cfg:system/lib/egl/egl.cfg \
     device/apple/n72/prebuilt/asound.conf:system/etc/asound.conf \
-    device/apple/n72/prebuilt/n72-audio-init.sh:system/bin/n72-audio-init.sh
+    device/apple/n72/prebuilt/n72-audio-init.sh:system/bin/n72-audio-init.sh \
+    device/apple/n72/prebuilt/wpa_supplicant.conf:system/etc/wifi/wpa_supplicant.conf \
+    device/apple/n72/prebuilt/dhcpcd.conf:system/etc/dhcpcd/dhcpcd.conf
 
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.sf.lcd_density=160 \
@@ -60,6 +64,8 @@ PRODUCT_PROPERTY_OVERRIDES += \
     dalvik.vm.heapgrowthlimit=16m \
     dalvik.vm.dexopt-flags=m=y \
     ro.carrier=wifi-only \
+    wifi.interface=wlan0 \
+    wifi.supplicant_scan_interval=15 \
     ro.radio.noril=yes \
     ro.config.nocheckin=1 \
     windowsmgr.max_events_per_sec=60 \

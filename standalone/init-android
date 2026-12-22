@@ -94,6 +94,11 @@ if ! grep -qw ramroot /proc/cmdline; then
 fi
 
 if [ -x /newroot/init ]; then
+	# Ensure kernel request_firmware() finds BCM4325 blobs after switch_root
+	if [ -d /lib/firmware/brcm ] && [ ! -f /newroot/lib/firmware/brcm/brcmfmac4325-sdio.bin ]; then
+		mkdir -p /newroot/lib/firmware
+		cp -a /lib/firmware/. /newroot/lib/firmware/ 2>/dev/null || true
+	fi
 	echo "n72-android: switching to standalone Android /init (PID 1)" > /dev/kmsg
 	mount -o move /dev /newroot/dev
 	mount -o move /sys /newroot/sys
