@@ -289,6 +289,23 @@ static void eval_grad_color(float axisPos, const float stops[], const uint32_t c
     outRgba[3] = (uint8_t)fa;
 }
 
+struct N72SharedCaches {
+    N72GlyphAtlas glyphAtlas;
+    N72TexCache texCache;
+    N72OpCache opCache;
+
+    void freeGl() {
+        glyphAtlas.freeGl();
+        texCache.freeGl();
+        opCache.freeGl();
+    }
+    void abandonGl() {
+        glyphAtlas.abandonGl();
+        texCache.abandonGl();
+        opCache.abandonGl();
+    }
+};
+
 class N72HwuiCanvas : public SkCanvas {
 public:
     N72HwuiCanvas();
@@ -297,6 +314,7 @@ public:
     void flush();
     void freeGlResources();
     void abandonGlResources();
+    static void freeContextCaches(bool dropShared);
     static void freeAllCaches();
     static void abandonAllCaches();
 
@@ -430,10 +448,10 @@ private:
     uint8_t* ensureSwScratch(size_t bytes);
     void flushBatcher() {
         bool hadWork = !mBatcher.empty();
-        mGlyphAtlas.commitUploads();
+        sSharedCaches.glyphAtlas.commitUploads();
         mBatcher.flush();
         if (hadWork) {
-            mGlyphAtlas.markSubmitted();
+            sSharedCaches.glyphAtlas.markSubmitted();
         }
         mScratchPending = 0;
     }
@@ -459,9 +477,8 @@ private:
     EGLContext mOwnerCtx;
 
     N72Batcher mBatcher;
-    N72GlyphAtlas mGlyphAtlas;
-    N72TexCache mTexCache;
-    N72OpCache mOpCache;
+
+    static N72SharedCaches sSharedCaches;
 
     LayerRec mLayers[MAX_LAYERS];
     int mLayerDepth;
@@ -479,6 +496,7 @@ private:
     static N72HwuiCanvas* sListHead;
 };
 
+N72SharedCaches N72HwuiCanvas::sSharedCaches;
 pthread_mutex_t N72HwuiCanvas::sListLock = PTHREAD_MUTEX_INITIALIZER;
 N72HwuiCanvas* N72HwuiCanvas::sListHead = NULL;
 
@@ -551,9 +569,6 @@ uint8_t* N72HwuiCanvas::ensureSwScratch(size_t bytes)
 
 void N72HwuiCanvas::freeGlResources()
 {
-    mGlyphAtlas.freeGl();
-    mTexCache.freeGl();
-    mOpCache.freeGl();
     for (int i = 0; i < FBO_POOL_SIZE; i++) {
         if (mFboPool[i].fbo && g_fbo_avail) {
             p_glDeleteFramebuffersOES(1, &mFboPool[i].fbo);
@@ -568,9 +583,6 @@ void N72HwuiCanvas::freeGlResources()
 
 void N72HwuiCanvas::abandonGlResources()
 {
-    mGlyphAtlas.abandonGl();
-    mTexCache.abandonGl();
-    mOpCache.abandonGl();
     memset(mFboPool, 0, sizeof(mFboPool));
     mBatcher.beginFrame(mWidth, mHeight, 0, 0);
 }
@@ -1081,7 +1093,7 @@ void N72HwuiCanvas::restore()
             if (mScratchPending >= N72OpCache::SCRATCH_SLOTS) {
                 flushBatcher();
             }
-            GLuint tex = mOpCache.uploadScratch(w, h, px);
+            GLuint tex = sSharedCaches.opCache.uploadScratch(w, h, px);
             if (tex) {
                 mScratchPending++;
                 float xy[8] = {
@@ -1157,7 +1169,7 @@ void N72HwuiCanvas::runFallback(FallbackKind kind, const SkRect* localBounds,
     }
 
     int cachedW = 0, cachedH = 0;
-    GLuint tex = (cacheKey != 0) ? mOpCache.lookup(cacheKey, &cachedW, &cachedH) : 0;
+    GLuint tex = (cacheKey != 0) ? sSharedCaches.opCache.lookup(cacheKey, &cachedW, &cachedH) : 0;
     if (tex != 0 && cachedW == w && cachedH == h) {
         float xy[8] = {
             (float)target.fLeft,  (float)target.fTop,
@@ -1236,13 +1248,13 @@ void N72HwuiCanvas::runFallback(FallbackKind kind, const SkRect* localBounds,
     }
 
     if (cacheKey != 0) {
-        tex = mOpCache.uploadCached(cacheKey, w, h, (const uint32_t*)pixels,
-                                    beforeAtlasResetCb, this);
+        tex = sSharedCaches.opCache.uploadCached(cacheKey, w, h, (const uint32_t*)pixels,
+                                                 beforeAtlasResetCb, this);
     } else {
         if (mScratchPending >= N72OpCache::SCRATCH_SLOTS) {
             flushBatcher();
         }
-        tex = mOpCache.uploadScratch(w, h, (const uint32_t*)pixels);
+        tex = sSharedCaches.opCache.uploadScratch(w, h, (const uint32_t*)pixels);
         if (tex) {
             mScratchPending++;
         }
@@ -1908,7 +1920,7 @@ void N72HwuiCanvas::drawBitmapQuad(const SkBitmap& bitmap, const SkIRect* src,
     }
 
     N72TexInfo ti;
-    if (!mTexCache.acquire(bitmap, &ti, beforeAtlasResetCb, this)) {
+    if (!sSharedCaches.texCache.acquire(bitmap, &ti, beforeAtlasResetCb, this)) {
         return;
     }
 
@@ -2126,15 +2138,15 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
     if (textKind == 0 && paint.getTextAlign() != SkPaint::kLeft_Align) {
         float advX = 0.0f, advY = 0.0f;
         for (int i = 0; i < count; i++) {
-            const N72GlyphEntry* ent = mGlyphAtlas.lookupFast(glyphHdr, glyphs[i]);
+            const N72GlyphEntry* ent = sSharedCaches.glyphAtlas.lookupFast(glyphHdr, glyphs[i]);
             if (!ent) {
                 SkGlyphCache* gc = lazyGc.get();
                 if (!gc) {
                     if (glyphs != stackGlyphs) free(glyphs);
                     return;
                 }
-                ent = mGlyphAtlas.lookupOrUploadFast(glyphHdr, gc, glyphs[i],
-                                                     beforeAtlasResetCb, this, onAtlasFlipCb);
+                ent = sSharedCaches.glyphAtlas.lookupOrUploadFast(glyphHdr, gc, glyphs[i],
+                                                                  beforeAtlasResetCb, this, onAtlasFlipCb);
             }
             if (ent) {
                 advX += ent->advanceX;
@@ -2155,14 +2167,14 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
 
     for (int i = 0; i < count; i++) {
         uint16_t gid = glyphs[i];
-        const N72GlyphEntry* ent = mGlyphAtlas.lookupFast(glyphHdr, gid);
+        const N72GlyphEntry* ent = sSharedCaches.glyphAtlas.lookupFast(glyphHdr, gid);
         if (!ent) {
             SkGlyphCache* gc = lazyGc.get();
             if (!gc) {
                 break;
             }
-            ent = mGlyphAtlas.lookupOrUploadFast(glyphHdr, gc, gid,
-                                                 beforeAtlasResetCb, this, onAtlasFlipCb);
+            ent = sSharedCaches.glyphAtlas.lookupOrUploadFast(glyphHdr, gc, gid,
+                                                              beforeAtlasResetCb, this, onAtlasFlipCb);
         }
 
         float gxOrigin, gyOrigin;
@@ -2184,7 +2196,7 @@ void N72HwuiCanvas::drawTextCore(const void* text, size_t byteLength,
         if (!ent || ent->empty) {
             continue;
         }
-        GLuint atlasTex = mGlyphAtlas.texture();
+        GLuint atlasTex = sSharedCaches.glyphAtlas.texture();
 
         float l = gxOrigin + (float)ent->left;
         float t = gyOrigin + (float)ent->top;
@@ -2354,7 +2366,7 @@ void N72HwuiCanvas::drawVertices(VertexMode vmode, int vertexCount,
                     shaderM.isIdentity() && !bm.empty() &&
                     bm.width() > 0 && bm.height() > 0) {
                     N72TexInfo ti;
-                    if (mTexCache.acquire(bm, &ti)) {
+                    if (sSharedCaches.texCache.acquire(bm, &ti, beforeAtlasResetCb, this)) {
                         int triIndices = (indices && indexCount > 0)
                                              ? (indexCount - (indexCount % 3))
                                              : (vertexCount - (vertexCount % 3));
@@ -2445,7 +2457,7 @@ void N72HwuiCanvas::drawVertices(VertexMode vmode, int vertexCount,
 
 /* ----------------------------------------------------- Public C ABI */
 
-void N72HwuiCanvas::freeAllCaches()
+void N72HwuiCanvas::freeContextCaches(bool dropShared)
 {
     EGLContext cur = eglGetCurrentContext();
     pthread_mutex_lock(&sListLock);
@@ -2454,7 +2466,15 @@ void N72HwuiCanvas::freeAllCaches()
             c->freeGlResources();
         }
     }
+    if (dropShared && cur != EGL_NO_CONTEXT) {
+        sSharedCaches.freeGl();
+    }
     pthread_mutex_unlock(&sListLock);
+}
+
+void N72HwuiCanvas::freeAllCaches()
+{
+    freeContextCaches(true);
 }
 
 void N72HwuiCanvas::abandonAllCaches()
@@ -2463,6 +2483,7 @@ void N72HwuiCanvas::abandonAllCaches()
     for (N72HwuiCanvas* c = sListHead; c; c = c->mNext) {
         c->abandonGlResources();
     }
+    sSharedCaches.abandonGl();
     pthread_mutex_unlock(&sListLock);
 }
 
@@ -2485,6 +2506,11 @@ void n72_hwui_flush_canvas(SkCanvas* canvas)
 void n72_hwui_free_caches(void)
 {
     N72HwuiCanvas::freeAllCaches();
+}
+
+void n72_hwui_free_context(int dropShared)
+{
+    N72HwuiCanvas::freeContextCaches(dropShared != 0);
 }
 
 void n72_hwui_abandon_caches(void)

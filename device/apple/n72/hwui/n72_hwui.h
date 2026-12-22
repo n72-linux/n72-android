@@ -17,6 +17,7 @@ extern "C" {
 SkCanvas* n72_hwui_create_canvas(void);
 void n72_hwui_flush_canvas(SkCanvas* canvas);
 void n72_hwui_free_caches(void);
+void n72_hwui_free_context(int dropShared);
 void n72_hwui_abandon_caches(void);
 void n72_hwui_register_linear_gradient(const void* shader,
                                        float x0, float y0, float x1, float y1,
